@@ -259,6 +259,54 @@ namespace PhotoFileViewer
 
             rotateResetButton.Click += (s, e) => { rotationAngle = 0.0; applyRotation(); };
 
+            // Rotate clockwise90° button
+            var rotateCWButton = new Button
+            {
+                Text = "Rotate CW",
+                AutoSize = true,
+                Margin = new Padding(0,4,8,4)
+            };
+            rotateCWButton.Click += (s, e) =>
+            {
+                try
+                {
+                    if (originalImage == null)
+                    {
+                        UpdateStatus("No image to rotate");
+                        return;
+                    }
+
+                    // Rotate the original image90° clockwise
+                    originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
+
+                    // Rebuild fullImage centered canvas
+                    int max = Math.Max(originalImage.Width, originalImage.Height);
+                    int fullW = Math.Min(16000, max *3);
+                    int fullH = Math.Min(16000, max *3);
+                    var big = new Bitmap(fullW, fullH);
+                    using (var g = Graphics.FromImage(big))
+                    {
+                        g.Clear(Color.Black);
+                        int offsetX = (fullW - originalImage.Width) /2;
+                        int offsetY = (fullH - originalImage.Height) /2;
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(originalImage, offsetX, offsetY, originalImage.Width, originalImage.Height);
+                    }
+
+                    if (fullImage != null) { try { fullImage.Dispose(); } catch { } fullImage = null; }
+                    fullImage = big;
+                    fullImageClipCenter = new Point(fullImage.Width /2, fullImage.Height /2);
+
+                    updatePictureBoxImage();
+                    pictureBox.Refresh();
+                    UpdateStatus("Image rotated90° clockwise");
+                }
+                catch (Exception ex)
+                {
+                    UpdateStatus($"Error rotating image: {ex.Message}");
+                }
+            };
+
             // Flip button
             var flipButton = new Button
             {
@@ -363,6 +411,7 @@ namespace PhotoFileViewer
             flow.Controls.Add(resolutionComboBox);
             flow.Controls.Add(gridToggle);
             flow.Controls.Add(rotateResetButton);
+            flow.Controls.Add(rotateCWButton);
             flow.Controls.Add(flipButton);
             flow.Controls.Add(showAllButton);
             flow.Controls.Add(fillButton);
