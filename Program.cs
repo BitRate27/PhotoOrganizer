@@ -76,6 +76,10 @@ namespace PhotoFileViewer
         private Point rightDragStart;
         private Point rightDragCurrent;
 
+        // Opens photos as they are downloaded from Google Photos, while the toolbar button is on
+        private CheckBox googlePhotosToggle;
+        private GooglePhotosWatcher googlePhotosWatcher;
+
         public PhotoViewerForm(string initialFile)
         {
             InitializeComponent();
@@ -413,6 +417,27 @@ namespace PhotoFileViewer
                     UpdateStatus($"Error fitting image: {ex.Message}");
                 }
             };
+            googlePhotosToggle = new CheckBox
+            {
+                Text = "Google Photos",
+                Appearance = Appearance.Button,
+                AutoSize = true,
+                Margin = new Padding(0, 4, 8, 4),
+                Checked = true
+            };
+            new ToolTip().SetToolTip(googlePhotosToggle, "When on, photos you download from Google Photos open here automatically");
+            googlePhotosToggle.CheckedChanged += (s, e) =>
+            {
+                if (IsHandleCreated && UpdateGooglePhotosWatcher())
+                {
+                    UpdateStatus(googlePhotosToggle.Checked ? "Photos downloaded from Google Photos will open here" : "Google Photos downloads will not open here");
+                }
+                SaveUserSettings();
+            };
+            // The watcher reports on the UI thread, which needs the window to exist
+            this.Shown += (s, e) => UpdateGooglePhotosWatcher();
+            this.FormClosed += (s, e) => googlePhotosWatcher?.Dispose();
+
             // Add controls into the flow panel then into the control panel
             flow.Controls.Add(aspectComboBox);
             flow.Controls.Add(resolutionComboBox);
@@ -422,6 +447,7 @@ namespace PhotoFileViewer
             flow.Controls.Add(flipButton);
             flow.Controls.Add(showAllButton);
             flow.Controls.Add(fillButton);
+            flow.Controls.Add(googlePhotosToggle);
             // Center each control vertically within the row
             foreach (Control c in flow.Controls) c.Anchor = AnchorStyles.None;
             controlPanel.Controls.Add(flow);
@@ -857,6 +883,24 @@ namespace PhotoFileViewer
                 }
             };
             this.FormClosed += (s, e) => fullQualityTimer.Dispose();
+        }
+
+        // Starts or stops watching to match the toolbar button. Returns false if watching could not start.
+        private bool UpdateGooglePhotosWatcher()
+        {
+            try
+            {
+                if (googlePhotosWatcher == null) googlePhotosWatcher = new GooglePhotosWatcher(this, OpenFile);
+
+                if (googlePhotosToggle.Checked) googlePhotosWatcher.Start(GooglePhotosWatcher.GetDownloadsFolder());
+                else googlePhotosWatcher.Stop();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus($"Can't watch for Google Photos downloads: {ex.Message}");
+                return false;
+            }
         }
 
         // Writes JPEG data to a new file in the folder and returns its path. Never overwrites an existing
@@ -1634,6 +1678,9 @@ namespace PhotoFileViewer
                     return;
                 }
 
+                // Restore first: the crop frame and zoom are worked out from the size of the visible window
+                if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, SW_RESTORE);
+
                 // Only attempt to load common image extensions; still try to load other image types too
                 string ext = Path.GetExtension(filePath).ToLowerInvariant();
                 if (ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".bmp" && ext != ".gif")
@@ -2182,6 +2229,8 @@ namespace PhotoFileViewer
                 {
                     this.Size = new Size(settings.FormWidth, settings.FormHeight);
                 }
+
+                googlePhotosToggle.Checked = settings.OpenGooglePhotosDownloads;
             }
             catch
             {
@@ -2200,7 +2249,8 @@ namespace PhotoFileViewer
                     Aspect = aspectComboBox.SelectedItem as string ?? string.Empty,
                     SaveResolution = saveResolution ?? "High",
                     FormWidth = this.Size.Width,
-                    FormHeight = this.Size.Height
+                    FormHeight = this.Size.Height,
+                    OpenGooglePhotosDownloads = googlePhotosToggle.Checked
                 };
                 var json = JsonConvert.SerializeObject(settings, Formatting.Indented);
                 File.WriteAllText(settingsFilePath, json);
@@ -2219,6 +2269,8 @@ namespace PhotoFileViewer
             public string SaveResolution { get; set; }
             public int FormWidth { get; set; }
             public int FormHeight { get; set; }
+            // On by default, including for settings files saved before this option existed
+            public bool OpenGooglePhotosDownloads { get; set; } = true;
         }
 
         // Add Win32 API helper methods inside PhotoViewerForm class
@@ -2238,6 +2290,9 @@ namespace PhotoFileViewer
          {
         ShowWindow(this.Handle, SW_RESTORE);
          }
+         // Windows may refuse to give focus to a background app; this still raises the window above the others
+         this.TopMost = true;
+         this.TopMost = false;
          SetForegroundWindow(this.Handle);
          this.Activate();
          }

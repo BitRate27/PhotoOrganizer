@@ -31,7 +31,8 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 
 | Path | Purpose |
 | --- | --- |
-| `Program.cs` | The whole app: `PhotoViewerForm` (UI, imaging, EXIF, geocoding, settings, IPC) and `Program.Main` |
+| `Program.cs` | Nearly all of the app: `PhotoViewerForm` (UI, imaging, EXIF, geocoding, settings, IPC) and `Program.Main` |
+| `GooglePhotosWatcher.cs` | Detects photos downloaded from Google Photos (see below) |
 | `apiKey.cs` | Google Geocoding API key constant (see below) |
 | `Properties/` | Generated Visual Studio files; effectively unused |
 | `packages/` | Downloaded NuGet packages, ignored by Git; do not edit, search or commit |
@@ -82,6 +83,7 @@ A red crop frame means the crop has fewer pixels than the output, so saving woul
 - **Saving:** output is always JPEG, named after the source photo (`photo.heic` becomes `photo.jpg`). `WriteToNewJpegFile` **must never overwrite an existing file**, since it could be an original; it adds ` (1)`, ` (2)` and so on instead.
 - **Metadata:** `originalPropertyItems` is copied to the saved JPEG, along with editor tags 42043 (software) and 42040 (Windows user name). Orientation is applied to the pixels, so it must not be carried over with its old value. `PropertyItem` has no public constructor, hence `FormatterServices.GetUninitializedObject`.
 - **Location:** GPS coordinates are sent to Google's Geocoding API to get an address. If a photo has no GPS data, a text box accepts `lat,lon`, which is written to the EXIF data on save.
+- **Google Photos:** while the toolbar button is on, `GooglePhotosWatcher` watches the Windows Downloads folder and passes new photos to `OpenFile`. It accepts only files whose `Zone.Identifier` stream (written by the browser) names Google Photos' exact hosts; keep that check strict so other downloads never open. The tag can arrive after the file, hence the short polling. Google's Photos APIs were rejected because they strip GPS data.
 - **Settings:** stored in `%APPDATA%\PhotoOrganizer\settings.json` (`UserSettings` class). Load and save errors are ignored.
 - **Single instance:** a `Global\PhotoFileViewerMutex` mutex plus the `PhotoFileViewerPipe` named pipe. The pipe listener runs on a background thread, so UI work must be marshalled with `Invoke`/`BeginInvoke`, as `OpenFile` and `UpdateStatus` do.
 
@@ -119,4 +121,5 @@ Use **copies** of photos and a separate storage folder.
 2. Pan, zoom, right-drag to level, then use Reset, Rotate CW, Flip, Show All and Fill.
 3. Change the aspect and resolution, and resize the window.
 4. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again into the photo's own folder; the original must be unchanged and a numbered copy created.
-5. With the app open, launch it with another file; the photo should open in the existing window.
+5. With the app open, then minimized, download a photo from Google Photos; it should open by itself. Other downloads should not.
+6. With the app open, launch it with another file; the photo should open in the existing window.

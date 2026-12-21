@@ -58,6 +58,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="apiKey.cs" />
+    <Compile Include="GooglePhotosWatcher.cs" />
     <Compile Include="Program.cs">
       <SubType>Form</SubType>
     </Compile>
