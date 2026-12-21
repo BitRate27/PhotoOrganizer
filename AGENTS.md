@@ -37,7 +37,7 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 | `Properties/` | Generated Visual Studio files; effectively unused |
 | `packages/` | Downloaded NuGet packages, ignored by Git; do not edit, search or commit |
 
-The UI is built by hand in `InitializeComponent()`. There is no `.Designer.cs`, so don't use the WinForms designer on it. The code's namespace is `PhotoFileViewer`, although the project and assembly are named `PhotoOrganizer`.
+The UI is built by hand in `InitializeComponent()`. There is no `.Designer.cs`, so don't use the WinForms designer on it. `BuildMenu()` creates the File/Edit/View menu bar; each command calls its own method (`SavePhoto`, `RotateClockwise`, and so on). The code's namespace is `PhotoFileViewer`, although the project and assembly are named `PhotoOrganizer`.
 
 ## API key: do not commit
 
@@ -80,18 +80,19 @@ A red crop frame means the crop has fewer pixels than the output, so saving woul
 ## Other behavior
 
 - **HEIC:** Magick.NET is used only when the extension is `.heic`/`.heif` **and** the data is HEIF (`IsHeifData`), and it is told to decode only HEIC. Keep both limits: they stop disguised files reaching ImageMagick's other decoders. JPEG data named `.heic` (older versions saved these) opens through the normal GDI+ path.
-- **Saving:** output is always JPEG, named after the source photo (`photo.heic` becomes `photo.jpg`). `WriteToNewJpegFile` **must never overwrite an existing file**, since it could be an original; it adds ` (1)`, ` (2)` and so on instead.
+- **Saving:** output is always JPEG, named after the source photo (`photo.heic` becomes `photo.jpg`). `WriteToNewJpegFile` **must never overwrite an existing file**, since it could be an original; it adds ` (1)`, ` (2)` and so on instead. File > Save as is the one exception: it replaces a file only after the user confirms in the dialog. It encodes the photo *before* showing the dialog, because a Google Photos download can replace the open photo meanwhile.
 - **Metadata:** `originalPropertyItems` is copied to the saved JPEG, along with editor tags 42043 (software) and 42040 (Windows user name). Orientation is applied to the pixels, so it must not be carried over with its old value. `PropertyItem` has no public constructor, hence `FormatterServices.GetUninitializedObject`.
 - **Location:** GPS coordinates are sent to Google's Geocoding API to get an address. If a photo has no GPS data, a text box accepts `lat,lon`, which is written to the EXIF data on save.
-- **Google Photos:** while the toolbar button is on, `GooglePhotosWatcher` watches the Windows Downloads folder and passes new photos to `OpenFile`. It accepts only files whose `Zone.Identifier` stream (written by the browser) names Google Photos' exact hosts; keep that check strict so other downloads never open. The tag can arrive after the file, hence the short polling. Google's Photos APIs were rejected because they strip GPS data.
+- **Google Photos:** while File > Google Photos is ticked, `GooglePhotosWatcher` watches the Windows Downloads folder and passes new photos to `OpenFile`. It accepts only files whose `Zone.Identifier` stream (written by the browser) names Google Photos' exact hosts; keep that check strict so other downloads never open. The tag can arrive after the file, hence the short polling. Google's Photos APIs were rejected because they strip GPS data.
 - **Settings:** stored in `%APPDATA%\PhotoOrganizer\settings.json` (`UserSettings` class). Load and save errors are ignored.
 - **Single instance:** a `Global\PhotoFileViewerMutex` mutex plus the `PhotoFileViewerPipe` named pipe. The pipe listener runs on a background thread, so UI work must be marshalled with `Invoke`/`BeginInvoke`, as `OpenFile` and `UpdateStatus` do.
 
 ## Pitfalls when editing
 
 - **`OpenFile` contains two near-identical copies of the load logic**, one for HEIC/HEIF and one for everything else. Apply load changes to both, or extract a shared method first.
-- **The `fullImage` canvas is built in five places**: twice in `OpenFile`, plus `applyRotation`, Rotate CW and `PictureBox_MouseUp`. Keep the size formula the same in all of them, and keep `Format32bppPArgb`: fast previews are many times slower in other formats.
-- **Adding an aspect ratio** means updating `aspectComboBox.Items`, `GetFixedResolutionRect` and the grid dimensions in `PictureBox_Paint`.
+- **The `fullImage` canvas is built in five places**: twice in `OpenFile`, plus `ResetRotation`, `RotateClockwise` and `PictureBox_MouseUp`. Keep the size formula the same in all of them, and keep `Format32bppPArgb`: fast previews are many times slower in other formats.
+- **Adding an aspect ratio** means updating `AspectOptions`, `GetFixedResolutionRect` and the grid dimensions in `PictureBox_Paint`.
+- **Changing the ratio or save resolution** in code: call `SetAspect` or `SetSaveResolution`, never set the fields directly, so the menu ticks and crop frame stay in step.
 - **Memory:** the app runs as a 32-bit process (`Prefer32Bit` default) and one canvas can take up to 1 GB. Rotating briefly holds two. Dispose replaced bitmaps and avoid extra full-size copies.
 - **Empty `catch { }` blocks are common**, so failures can be silent. When something does nothing, check for a swallowed exception first. Report errors in new code with `UpdateStatus`.
 - `ZoomImage` returns `null` when the source is empty or the aspect ratios differ (a coarse integer comparison).
@@ -118,8 +119,8 @@ Existing behavior, found by reading the code. Don't rely on it, and don't change
 Use **copies** of photos and a separate storage folder.
 
 1. Open a landscape JPEG, a portrait phone JPEG and a HEIC file; each should appear upright and fill the frame.
-2. Pan, zoom, right-drag to level, then use Reset, Rotate CW, Flip, Show All and Fill.
-3. Change the aspect and resolution, and resize the window.
-4. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again into the photo's own folder; the original must be unchanged and a numbered copy created.
+2. Pan, zoom, right-drag to level, then use each item in the Edit menu.
+3. Change the ratio, save resolution and grid in the View menu, and resize the window.
+4. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again into the photo's own folder; the original must be unchanged and a numbered copy created. Try Save as with a new name and an existing one.
 5. With the app open, then minimized, download a photo from Google Photos; it should open by itself. Other downloads should not.
 6. With the app open, launch it with another file; the photo should open in the existing window.

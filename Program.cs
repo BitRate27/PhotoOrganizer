@@ -28,13 +28,16 @@ namespace PhotoFileViewer
 
         // Added controls for storage folder selection
         private TextBox storageFolderTextBox;
-        private Button browseButton;
         private string storageFolderPath;
 
-        // New control panel and aspect selector
-        private Panel controlPanel;
-        private ComboBox aspectComboBox;
-        private ComboBox resolutionComboBox;
+        // Menu options, in display order
+        private static readonly string[] AspectOptions = { "16:9", "4:5", "Square" };
+        private static readonly string[] SaveResolutionOptions = { "Original", "Low", "High" };
+        private ToolStripMenuItem ratioMenu;
+        private ToolStripMenuItem saveResolutionMenu;
+        private bool menuOpen = false;
+        // Change with SetAspect so the menu, crop frame and settings stay in step
+        private string aspectRatio = "16:9";
         // Rotation slider (degrees) -20..20, default0
         private double rotationAngle = 0.0;
         // Show grid while user is dragging rotation slider
@@ -57,7 +60,7 @@ namespace PhotoFileViewer
 
         // Zoom factor increases/decreases by0.1 each time zoom is pressed
         private double zoomFactor = 1.0;
-        // Save resolution option (High/Low)
+        // Save resolution option; change with SetSaveResolution
         private string saveResolution = "High";
         // Settings file path for persisting user preferences (JSON)
         private readonly string settingsFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PhotoOrganizer", "settings.json");
@@ -76,8 +79,8 @@ namespace PhotoFileViewer
         private Point rightDragStart;
         private Point rightDragCurrent;
 
-        // Opens photos as they are downloaded from Google Photos, while the toolbar button is on
-        private CheckBox googlePhotosToggle;
+        // Opens photos as they are downloaded from Google Photos, while the menu option is on
+        private ToolStripMenuItem googlePhotosMenuItem;
         private GooglePhotosWatcher googlePhotosWatcher;
 
         public PhotoViewerForm(string initialFile)
@@ -142,315 +145,6 @@ namespace PhotoFileViewer
             this.Text = "Photo Organizer";
             this.Size = new Size(700, 500);
             this.StartPosition = FormStartPosition.CenterScreen;
-
-            // Control panel at very top (spans full width)
-            controlPanel = new Panel
-            {
-                // Will be placed in the layout's first row
-                BackColor = Color.Gainsboro,
-                Padding = new Padding(5),
-                Margin = new Padding(0),
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Dock = DockStyle.Fill
-            };
-
-            // Create a small flow panel to hold the aspect combo and the Flip button inline
-            var flow = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = false,
-                Margin = new Padding(0),
-                Padding = new Padding(0)
-            };
-
-            aspectComboBox = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Width = 80,
-                Margin = new Padding(0, 4, 8, 4)
-            };
-            aspectComboBox.Items.AddRange(new object[] { "16:9", "4:5", "Square" });
-            aspectComboBox.SelectedIndex = 0; // default to16:9
-            aspectComboBox.SelectedIndexChanged += (s, e) =>
-            {
-                var selected = aspectComboBox.SelectedItem as string;
-                if (!string.IsNullOrEmpty(selected))
-                {
-                    UpdateStatus($"Aspect set: {selected}");
-                    overlayRectangle = computeOverlayRectangle(selected, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
-                    updatePictureBoxImage();
-                    pictureBox.Refresh();
-
-                    // persist aspect selection
-                    SaveUserSettings();
-                }
-            };
-
-            // Resolution selector placed next to aspect selector
-            resolutionComboBox = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Width = 80,
-                Margin = new Padding(0, 4, 8, 4)
-            };
-            resolutionComboBox.Items.AddRange(new object[] { "High", "Low", "Original" });
-            resolutionComboBox.SelectedIndex = 0; // default High
-            resolutionComboBox.SelectedIndexChanged += (s, e) =>
-            {
-                var sel = resolutionComboBox.SelectedItem as string;
-                if (!string.IsNullOrEmpty(sel))
-                {
-                    saveResolution = sel;
-                    updatePictureBoxImage();
-                    pictureBox.Refresh();
-                }
-            };
-
-            // Toggle button to show/hide the rotation grid manually
-            var gridToggle = new CheckBox
-            {
-                Text = "Grid",
-                Appearance = Appearance.Button,
-                AutoSize = true,
-                Margin = new Padding(0, 4, 8, 4),
-                Checked = false
-            };
-            gridToggle.CheckedChanged += (s, e) =>
-            {
-                showRotationGrid = gridToggle.Checked;
-                pictureBox?.Refresh();
-            };
-
-            // Reset button only
-            var rotateResetButton = new Button
-            {
-                Text = "Reset",
-                AutoSize = true,
-                Margin = new Padding(0, 4, 8, 4)
-            };
-
-            // Helper to apply rotation around original image center and rebuild fullImage
-            Action applyRotation = () =>
-            {
-                try
-                {
-                    if (originalImage == null) return;
-                    double angle = rotationAngle; // degrees
-                    int max = Math.Max(originalImage.Width, originalImage.Height);
-                    int fullW = Math.Min(16000, max * 3);
-                    int fullH = Math.Min(16000, max * 3);
-                    var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
-                    using (var g = Graphics.FromImage(big))
-                    {
-                        g.Clear(Color.Black);
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        g.CompositingQuality = CompositingQuality.HighQuality;
-                        g.TranslateTransform(fullW / 2f, fullH / 2f);
-                        g.RotateTransform((float)angle);
-                        g.TranslateTransform(-originalImage.Width / 2f, -originalImage.Height / 2f);
-                        g.DrawImage(originalImage, 0, 0, originalImage.Width, originalImage.Height);
-                        g.ResetTransform();
-                    }
-                    if (fullImage != null) { try { fullImage.Dispose(); } catch { } fullImage = null; }
-                    fullImage = big;
-                    updatePictureBoxImage();
-                    pictureBox.Refresh();
-                    UpdateStatus($"Image rotated {rotationAngle:0.00}°");
-                }
-                catch (Exception ex)
-                {
-                    UpdateStatus($"Error rotating image: {ex.Message}");
-                }
-            };
-
-            rotateResetButton.Click += (s, e) => { rotationAngle = 0.0; applyRotation(); };
-
-            // Rotate clockwise90° button
-            var rotateCWButton = new Button
-            {
-                Text = "Rotate CW",
-                AutoSize = true,
-                Margin = new Padding(0,4,8,4)
-            };
-            rotateCWButton.Click += (s, e) =>
-            {
-                try
-                {
-                    if (originalImage == null)
-                    {
-                        UpdateStatus("No image to rotate");
-                        return;
-                    }
-
-                    // Rotate the original image90° clockwise
-                    originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
-
-                    // Rebuild fullImage centered canvas
-                    int max = Math.Max(originalImage.Width, originalImage.Height);
-                    int fullW = Math.Min(16000, max *3);
-                    int fullH = Math.Min(16000, max *3);
-                    var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
-                    using (var g = Graphics.FromImage(big))
-                    {
-                        g.Clear(Color.Black);
-                        int offsetX = (fullW - originalImage.Width) /2;
-                        int offsetY = (fullH - originalImage.Height) /2;
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(originalImage, offsetX, offsetY, originalImage.Width, originalImage.Height);
-                    }
-
-                    if (fullImage != null) { try { fullImage.Dispose(); } catch { } fullImage = null; }
-                    fullImage = big;
-                    fullImageClipCenter = new Point(fullImage.Width /2, fullImage.Height /2);
-
-                    updatePictureBoxImage();
-                    pictureBox.Refresh();
-                    UpdateStatus("Image rotated90° clockwise");
-                }
-                catch (Exception ex)
-                {
-                    UpdateStatus($"Error rotating image: {ex.Message}");
-                }
-            };
-
-            // Flip button
-            var flipButton = new Button
-            {
-                Text = "Flip",
-                AutoSize = true,
-                Margin = new Padding(0, 4, 8, 4)
-            };
-            flipButton.Click += (s, e) =>
-            {
-                try
-                {
-                    if (fullImage != null)
-                    {
-                        fullImage.RotateFlip(RotateFlipType.RotateNoneFlipX);
-                        if (originalImage != null)
-                        {
-                            originalImage.RotateFlip(RotateFlipType.RotateNoneFlipX);
-                        }
-                        fullImageClipCenter = new Point(fullImage.Width - fullImageClipCenter.X, fullImageClipCenter.Y);
-                        updatePictureBoxImage();
-                        pictureBox.Refresh();
-                        UpdateStatus("Image flipped horizontally");
-                    }
-                    else
-                    {
-                        UpdateStatus("No image to flip");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    UpdateStatus($"Error flipping image: {ex.Message}");
-                }
-            };
-
-            // Show All button
-            var showAllButton = new Button
-            {
-                Text = "Show All",
-                AutoSize = true,
-                Margin = new Padding(0, 4, 8, 4)
-            };
-            showAllButton.Click += (s, e) =>
-            {
-                try
-                {
-                    if (originalImage == null || pictureBox == null)
-                    {
-                        UpdateStatus("No image to fit");
-                        return;
-                    }
-
-                    zoomFactor = maxZoomFactor(false, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
-                    if (fullImage != null)
-                    {
-                        fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
-                    }
-
-                    updatePictureBoxImage();
-                    pictureBox.Refresh();
-                    UpdateStatus($"Show All — zoomFactor set: {zoomFactor:0.00}");
-                }
-                catch (Exception ex)
-                {
-                    UpdateStatus($"Error fitting image: {ex.Message}");
-                }
-            };
-
-            // Fill button
-            var fillButton = new Button
-            {
-                Text = "Fill",
-                AutoSize = true,
-                Margin = new Padding(0, 4, 8, 4)
-            };
-            fillButton.Click += (s, e) =>
-            {
-                try
-                {
-                    if (originalImage == null || pictureBox == null)
-                    {
-                        UpdateStatus("No image to fit");
-                        return;
-                    }
-
-                    zoomFactor = maxZoomFactor(true, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
-                    if (fullImage != null)
-                    {
-                        fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
-                    }
-
-                    updatePictureBoxImage();
-                    pictureBox.Refresh();
-                    UpdateStatus($"Show All — zoomFactor set: {zoomFactor:0.00}");
-                }
-                catch (Exception ex)
-                {
-                    UpdateStatus($"Error fitting image: {ex.Message}");
-                }
-            };
-            googlePhotosToggle = new CheckBox
-            {
-                Text = "Google Photos",
-                Appearance = Appearance.Button,
-                AutoSize = true,
-                Margin = new Padding(0, 4, 8, 4),
-                Checked = true
-            };
-            new ToolTip().SetToolTip(googlePhotosToggle, "When on, photos you download from Google Photos open here automatically");
-            googlePhotosToggle.CheckedChanged += (s, e) =>
-            {
-                if (IsHandleCreated && UpdateGooglePhotosWatcher())
-                {
-                    UpdateStatus(googlePhotosToggle.Checked ? "Photos downloaded from Google Photos will open here" : "Google Photos downloads will not open here");
-                }
-                SaveUserSettings();
-            };
-            // The watcher reports on the UI thread, which needs the window to exist
-            this.Shown += (s, e) => UpdateGooglePhotosWatcher();
-            this.FormClosed += (s, e) => googlePhotosWatcher?.Dispose();
-
-            // Add controls into the flow panel then into the control panel
-            flow.Controls.Add(aspectComboBox);
-            flow.Controls.Add(resolutionComboBox);
-            flow.Controls.Add(gridToggle);
-            flow.Controls.Add(rotateResetButton);
-            flow.Controls.Add(rotateCWButton);
-            flow.Controls.Add(flipButton);
-            flow.Controls.Add(showAllButton);
-            flow.Controls.Add(fillButton);
-            flow.Controls.Add(googlePhotosToggle);
-            // Center each control vertically within the row
-            foreach (Control c in flow.Controls) c.Anchor = AnchorStyles.None;
-            controlPanel.Controls.Add(flow);
 
             // Status label (will be in bottom row)
             statusLabel = new Label
@@ -526,7 +220,7 @@ namespace PhotoFileViewer
             pictureBox.Paint += PictureBox_Paint;
 
             // Ensure pictureBox can receive wheel events by giving it focus when the mouse enters
-            pictureBox.MouseEnter += (s, e) => { try { pictureBox.Focus(); } catch { } };
+            pictureBox.MouseEnter += (s, e) => { if (!menuOpen) { try { pictureBox.Focus(); } catch { } } };
 
             // Mouse wheel zoom (centered on cursor) — use multiplicative steps so larger zooms change more
             pictureBox.MouseWheel += (s, e) =>
@@ -601,7 +295,7 @@ namespace PhotoFileViewer
             this.Resize += (s, e) =>
             {
                 // Recompute overlay rectangle using current aspect selection and new pictureBox size
-                overlayRectangle = computeOverlayRectangle(aspectComboBox.SelectedItem as string, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
+                overlayRectangle = computeOverlayRectangle(aspectRatio, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
 
                 if (originalImage != null)
                 {
@@ -640,16 +334,14 @@ namespace PhotoFileViewer
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
-                ColumnCount = 4,
+                ColumnCount = 2,
                 RowCount = 1,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink
             };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // label
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F)); // textbox fills remaining space
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // browse button
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // save button
-            // Row grows to fit the buttons so they are never cropped. Controls in it must not use
+            // Row grows to fit its controls so they are never cropped. Controls in it must not use
             // DockStyle.Fill: they would stretch to the row while the row sizes to them.
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -671,165 +363,8 @@ namespace PhotoFileViewer
                 Anchor = AnchorStyles.Left | AnchorStyles.Right
             };
 
-            browseButton = new Button
-            {
-                Text = "Browse...",
-                AutoSize = true,
-                Anchor = AnchorStyles.None,
-                Margin = new Padding(0, 3, 0, 3),
-                FlatStyle = FlatStyle.Standard
-            };
-            browseButton.Click += (s, e) =>
-            {
-                using (var dlg = new FolderBrowserDialog())
-                {
-                    dlg.Description = "Select storage folder";
-                    dlg.ShowNewFolderButton = true;
-                    if (!string.IsNullOrEmpty(storageFolderPath) && Directory.Exists(storageFolderPath))
-                    {
-                        try { dlg.SelectedPath = storageFolderPath; } catch { }
-                    }
-
-                    if (dlg.ShowDialog(this) == DialogResult.OK)
-                    {
-                        storageFolderPath = dlg.SelectedPath;
-                        storageFolderTextBox.Text = storageFolderPath;
-                        UpdateStatus($"Storage folder set: {storageFolderPath}");
-                        // persist storage folder
-                        SaveUserSettings();
-                    }
-                }
-            };
-
-            // Save button to the right of Browse
-            var saveButton = new Button
-            {
-                Text = "Save",
-                AutoSize = true,
-                Anchor = AnchorStyles.None,
-                Margin = new Padding(6, 3, 0, 3),
-                FlatStyle = FlatStyle.Standard
-            };
-            saveButton.Click += (s, e) =>
-            {
-                try
-                {
-                    if (string.IsNullOrEmpty(storageFolderPath) || !Directory.Exists(storageFolderPath))
-                    {
-                        MessageBox.Show(this, "Please select a storage folder first.", "No Storage Folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
-                    }
-
-                    if (pictureBox.Image == null)
-                    {
-                        UpdateStatus("No image to save");
-                        return;
-                    }
-
-                    Rectangle srcRect = GetOverlayRectangleOnFullImage(overlayRectangle, fullImageClipCenter, zoomFactor);
-                    Rectangle dstRect = new Rectangle(0, 0, srcRect.Width, srcRect.Height);
-
-                    // If user did not selected Original, save at a fixed resolution depending on aspect and resolution
-                    if (!string.Equals(saveResolution, "Original", StringComparison.OrdinalIgnoreCase))
-                    {
-                        dstRect = GetFixedResolutionRect(aspectComboBox.SelectedItem as string,
-                            saveResolution);
-                    }
-
-                    Image saveImage = ZoomImage(fullImage, srcRect, dstRect);
-
-                    using (var bmp = new Bitmap(dstRect.Width, dstRect.Height))
-                    using (var g = Graphics.FromImage(bmp))
-                    {
-                        g.DrawImage(saveImage, dstRect, dstRect, GraphicsUnit.Pixel);
-
-                        // Copy original metadata into the saved bitmap if available
-                        if (originalPropertyItems != null)
-                        {
-                            foreach (var prop in originalPropertyItems)
-                            {
-                                if (prop == null) continue;
-                                try
-                                {
-                                    // Some property items may not be valid for the new image; ignore failures
-                                    if (prop.Id == EXIFOrientationID)
-                                    {
-                                        // EXIF Orientation tag: set to1 (Horizontal)
-                                        try
-                                        {
-                                            var newProp = (PropertyItem)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(PropertyItem));
-                                            newProp.Id = 274;
-                                            newProp.Type = 3; // SHORT
-                                            newProp.Len = 2;
-                                            newProp.Value = new byte[] { 1, 0 }; // little-endian1
-                                            bmp.SetPropertyItem(newProp);
-                                        }
-                                        catch { }
-                                    }
-                                    else
-                                    {
-                                        try { bmp.SetPropertyItem(prop); } catch { }
-                                    }
-                                }
-                                catch { }
-                            }
-                        }
-
-                        // Add ImageEditingSoftware (ID=42043) and ImageEditor (ID=42040)
-                        try
-                        {
-                            // Helper to create a PropertyItem instance without public ctor
-                            Func<int, short, byte[], PropertyItem> makeProp = (id, type, val) =>
-                            {
-                                var pi = (PropertyItem)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(PropertyItem));
-                                pi.Id = id;
-                                pi.Type = type;
-                                pi.Len = val?.Length ?? 0;
-                                pi.Value = val;
-                                return pi;
-                            };
-
-                            string software = "PhotoOrganizer (BitRate27)";
-                            byte[] softwareBytes = Encoding.ASCII.GetBytes(software + "\0");
-                            var softwareProp = makeProp(42043, 2, softwareBytes); // Type2 = ASCII
-                            try { bmp.SetPropertyItem(softwareProp); } catch { }
-
-                            string editor = Environment.UserName ?? string.Empty;
-                            byte[] editorBytes = Encoding.ASCII.GetBytes(editor + "\0");
-                            var editorProp = makeProp(42040, 2, editorBytes);
-                            try { bmp.SetPropertyItem(editorProp); } catch { }
-                        }
-                        catch
-                        {
-                            // ignore any failures creating/setting custom metadata
-                        }
-
-                        string fileName = "image_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".jpg";
-                        if (!string.IsNullOrEmpty(currentFilePath))
-                        {
-                            fileName = Path.GetFileName(currentFilePath);
-                        }
-
-                        // Encode fully before creating the file so a failed encode leaves nothing behind
-                        using (var encoded = new MemoryStream())
-                        {
-                            bmp.Save(encoded, System.Drawing.Imaging.ImageFormat.Jpeg);
-                            string destPath = WriteToNewJpegFile(storageFolderPath, fileName, encoded);
-                            UpdateStatus($"Saved: {destPath}");
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    UpdateStatus($"Error saving image: {ex.Message}");
-                    MessageBox.Show(this, ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
-            };
-
             layout.Controls.Add(storageLabel, 0, 0);
             layout.Controls.Add(storageFolderTextBox, 1, 0);
-            layout.Controls.Add(browseButton, 2, 0);
-            layout.Controls.Add(saveButton, 3, 0);
 
             storageFolderPanel.Controls.Add(layout);
 
@@ -838,31 +373,35 @@ namespace PhotoFileViewer
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 5,
+                RowCount = 4,
                 Padding = new Padding(0),
                 Margin = new Padding(0)
             };
 
-            mainLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // controlPanel sizes to its controls
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F)); // imagePanel fills remaining
             mainLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // storageFolderPanel sizes to its controls
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F)); // photoInfo
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F)); // statusLabel
 
-            mainLayout.Controls.Add(controlPanel, 0, 0);
-            mainLayout.Controls.Add(imagePanel, 0, 1);
-            mainLayout.Controls.Add(storageFolderPanel, 0, 2);
-            mainLayout.Controls.Add(photoInfoPanel,0,3);
-            mainLayout.Controls.Add(statusLabel, 0, 4);
+            mainLayout.Controls.Add(imagePanel, 0, 0);
+            mainLayout.Controls.Add(storageFolderPanel, 0, 1);
+            mainLayout.Controls.Add(photoInfoPanel, 0, 2);
+            mainLayout.Controls.Add(statusLabel, 0, 3);
 
             this.Controls.Add(mainLayout);
+            // Added after mainLayout so it docks above it
+            var menu = BuildMenu();
+            this.Controls.Add(menu);
+            this.MainMenuStrip = menu;
+            // Wide enough for the photo info line and location box
+            this.MinimumSize = new Size(660, 350);
 
-            // Keep the window wide enough to show every toolbar button
-            int borderWidth = this.Width - this.ClientSize.Width;
-            this.MinimumSize = new Size(flow.PreferredSize.Width + controlPanel.Padding.Horizontal + borderWidth, 350);
+            // The watcher reports on the UI thread, which needs the window to exist
+            this.Shown += (s, e) => UpdateGooglePhotosWatcher();
+            this.FormClosed += (s, e) => googlePhotosWatcher?.Dispose();
 
             // Compute initial overlay rectangle now that controls and sizes are set
-            overlayRectangle = computeOverlayRectangle(aspectComboBox.SelectedItem as string, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
+            overlayRectangle = computeOverlayRectangle(aspectRatio, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
             // Ensure the image is rendered with the initial overlay
             updatePictureBoxImage();
             pictureBox.Refresh();
@@ -885,14 +424,497 @@ namespace PhotoFileViewer
             this.FormClosed += (s, e) => fullQualityTimer.Dispose();
         }
 
-        // Starts or stops watching to match the toolbar button. Returns false if watching could not start.
+        private MenuStrip BuildMenu()
+        {
+            ToolStripMenuItem Item(string text, Action action, Keys shortcut = Keys.None)
+            {
+                return new ToolStripMenuItem(text, null, (s, e) => action()) { ShortcutKeys = shortcut };
+            }
+
+            googlePhotosMenuItem = new ToolStripMenuItem("&Google Photos")
+            {
+                CheckOnClick = true,
+                Checked = true,
+                ToolTipText = "When on, photos you download from Google Photos open here automatically"
+            };
+            googlePhotosMenuItem.CheckedChanged += (s, e) =>
+            {
+                if (IsHandleCreated && UpdateGooglePhotosWatcher())
+                {
+                    UpdateStatus(googlePhotosMenuItem.Checked ? "Photos downloaded from Google Photos will open here" : "Google Photos downloads will not open here");
+                }
+                SaveUserSettings();
+            };
+
+            var fileMenu = new ToolStripMenuItem("&File");
+            fileMenu.DropDownItems.AddRange(new ToolStripItem[]
+            {
+                Item("&Open...", ChoosePhoto, Keys.Control | Keys.O),
+                Item("&Save", SavePhoto, Keys.Control | Keys.S),
+                Item("Save &as...", SavePhotoAs, Keys.Control | Keys.Shift | Keys.S),
+                Item("&Folder...", ChooseStorageFolder),
+                googlePhotosMenuItem
+            });
+
+            var editMenu = new ToolStripMenuItem("&Edit");
+            editMenu.DropDownItems.AddRange(new ToolStripItem[]
+            {
+                Item("Rotate &CW", RotateClockwise),
+                Item("&Flip", FlipHorizontal),
+                Item("&Show all", ShowAll),
+                Item("F&ill", FillFrame),
+                Item("&Reset", ResetRotation)
+            });
+
+            ratioMenu = new ToolStripMenuItem("&Ratio");
+            foreach (string option in AspectOptions) ratioMenu.DropDownItems.Add(Item(option, () => SetAspect(option)));
+
+            saveResolutionMenu = new ToolStripMenuItem("&Save Resolution");
+            foreach (string option in SaveResolutionOptions) saveResolutionMenu.DropDownItems.Add(Item(option, () => SetSaveResolution(option)));
+
+            var gridItem = new ToolStripMenuItem("&Grid") { CheckOnClick = true };
+            gridItem.CheckedChanged += (s, e) =>
+            {
+                showRotationGrid = gridItem.Checked;
+                pictureBox.Refresh();
+            };
+
+            var viewMenu = new ToolStripMenuItem("&View");
+            viewMenu.DropDownItems.AddRange(new ToolStripItem[] { ratioMenu, saveResolutionMenu, gridItem });
+
+            var menu = new MenuStrip();
+            menu.Items.AddRange(new ToolStripItem[] { fileMenu, editMenu, viewMenu });
+            menu.MenuActivate += (s, e) => menuOpen = true;
+            menu.MenuDeactivate += (s, e) => menuOpen = false;
+
+            CheckOnly(ratioMenu, aspectRatio);
+            CheckOnly(saveResolutionMenu, saveResolution);
+            return menu;
+        }
+
+        // Checks the item with the given text and unchecks the others
+        private static void CheckOnly(ToolStripMenuItem menu, string option)
+        {
+            foreach (ToolStripMenuItem item in menu.DropDownItems) item.Checked = item.Text == option;
+        }
+
+        private void SetAspect(string aspect)
+        {
+            if (aspect == aspectRatio) return;
+            aspectRatio = aspect;
+            CheckOnly(ratioMenu, aspect);
+
+            UpdateStatus($"Aspect set: {aspect}");
+            overlayRectangle = computeOverlayRectangle(aspect, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
+            updatePictureBoxImage();
+            pictureBox.Refresh();
+
+            // persist aspect selection
+            SaveUserSettings();
+        }
+
+        private void SetSaveResolution(string resolution)
+        {
+            if (resolution == saveResolution) return;
+            saveResolution = resolution;
+            CheckOnly(saveResolutionMenu, resolution);
+
+            UpdateStatus($"Save resolution set: {resolution}");
+            updatePictureBoxImage();
+            pictureBox.Refresh();
+        }
+
+        private void ChoosePhoto()
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Title = "Open photo";
+                dlg.Filter = "Photos|*.jpg;*.jpeg;*.heic;*.heif;*.png;*.bmp;*.gif|All files|*.*";
+                dlg.RestoreDirectory = true;
+                if (dlg.ShowDialog(this) == DialogResult.OK) OpenFile(dlg.FileName);
+            }
+        }
+
+        private void ChooseStorageFolder()
+        {
+            using (var dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = "Select storage folder";
+                dlg.ShowNewFolderButton = true;
+                if (!string.IsNullOrEmpty(storageFolderPath) && Directory.Exists(storageFolderPath))
+                {
+                    try { dlg.SelectedPath = storageFolderPath; } catch { }
+                }
+
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    storageFolderPath = dlg.SelectedPath;
+                    storageFolderTextBox.Text = storageFolderPath;
+                    UpdateStatus($"Storage folder set: {storageFolderPath}");
+                    // persist storage folder
+                    SaveUserSettings();
+                }
+            }
+        }
+
+        // Removes any fine rotation by redrawing the canvas from the original image
+        private void ResetRotation()
+        {
+            try
+            {
+                if (originalImage == null) return;
+                rotationAngle = 0.0;
+                double angle = rotationAngle; // degrees
+                int max = Math.Max(originalImage.Width, originalImage.Height);
+                int fullW = Math.Min(16000, max * 3);
+                int fullH = Math.Min(16000, max * 3);
+                var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
+                using (var g = Graphics.FromImage(big))
+                {
+                    g.Clear(Color.Black);
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.CompositingQuality = CompositingQuality.HighQuality;
+                    g.TranslateTransform(fullW / 2f, fullH / 2f);
+                    g.RotateTransform((float)angle);
+                    g.TranslateTransform(-originalImage.Width / 2f, -originalImage.Height / 2f);
+                    g.DrawImage(originalImage, 0, 0, originalImage.Width, originalImage.Height);
+                    g.ResetTransform();
+                }
+                if (fullImage != null) { try { fullImage.Dispose(); } catch { } fullImage = null; }
+                fullImage = big;
+                updatePictureBoxImage();
+                pictureBox.Refresh();
+                UpdateStatus($"Image rotated {rotationAngle:0.00}°");
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus($"Error rotating image: {ex.Message}");
+            }
+        }
+
+        private void RotateClockwise()
+        {
+            try
+            {
+                if (originalImage == null)
+                {
+                    UpdateStatus("No image to rotate");
+                    return;
+                }
+
+                // Rotate the original image90° clockwise
+                originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
+
+                // Rebuild fullImage centered canvas
+                int max = Math.Max(originalImage.Width, originalImage.Height);
+                int fullW = Math.Min(16000, max *3);
+                int fullH = Math.Min(16000, max *3);
+                var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
+                using (var g = Graphics.FromImage(big))
+                {
+                    g.Clear(Color.Black);
+                    int offsetX = (fullW - originalImage.Width) /2;
+                    int offsetY = (fullH - originalImage.Height) /2;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(originalImage, offsetX, offsetY, originalImage.Width, originalImage.Height);
+                }
+
+                if (fullImage != null) { try { fullImage.Dispose(); } catch { } fullImage = null; }
+                fullImage = big;
+                fullImageClipCenter = new Point(fullImage.Width /2, fullImage.Height /2);
+
+                updatePictureBoxImage();
+                pictureBox.Refresh();
+                UpdateStatus("Image rotated 90° clockwise");
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus($"Error rotating image: {ex.Message}");
+            }
+        }
+
+        private void FlipHorizontal()
+        {
+            try
+            {
+                if (fullImage != null)
+                {
+                    fullImage.RotateFlip(RotateFlipType.RotateNoneFlipX);
+                    if (originalImage != null)
+                    {
+                        originalImage.RotateFlip(RotateFlipType.RotateNoneFlipX);
+                    }
+                    fullImageClipCenter = new Point(fullImage.Width - fullImageClipCenter.X, fullImageClipCenter.Y);
+                    updatePictureBoxImage();
+                    pictureBox.Refresh();
+                    UpdateStatus("Image flipped horizontally");
+                }
+                else
+                {
+                    UpdateStatus("No image to flip");
+                }
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus($"Error flipping image: {ex.Message}");
+            }
+        }
+
+        private void ShowAll()
+        {
+            try
+            {
+                if (originalImage == null || pictureBox == null)
+                {
+                    UpdateStatus("No image to fit");
+                    return;
+                }
+
+                zoomFactor = maxZoomFactor(false, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
+                if (fullImage != null)
+                {
+                    fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
+                }
+
+                updatePictureBoxImage();
+                pictureBox.Refresh();
+                UpdateStatus($"Show all — zoomFactor set: {zoomFactor:0.00}");
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus($"Error fitting image: {ex.Message}");
+            }
+        }
+
+        private void FillFrame()
+        {
+            try
+            {
+                if (originalImage == null || pictureBox == null)
+                {
+                    UpdateStatus("No image to fit");
+                    return;
+                }
+
+                zoomFactor = maxZoomFactor(true, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
+                if (fullImage != null)
+                {
+                    fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
+                }
+
+                updatePictureBoxImage();
+                pictureBox.Refresh();
+                UpdateStatus($"Fill — zoomFactor set: {zoomFactor:0.00}");
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus($"Error fitting image: {ex.Message}");
+            }
+        }
+
+        // Renders the framed area as a JPEG, including metadata
+        private MemoryStream EncodePhoto()
+        {
+            Rectangle srcRect = GetOverlayRectangleOnFullImage(overlayRectangle, fullImageClipCenter, zoomFactor);
+            Rectangle dstRect = new Rectangle(0, 0, srcRect.Width, srcRect.Height);
+
+            // If user did not selected Original, save at a fixed resolution depending on aspect and resolution
+            if (!string.Equals(saveResolution, "Original", StringComparison.OrdinalIgnoreCase))
+            {
+                dstRect = GetFixedResolutionRect(aspectRatio,
+                    saveResolution);
+            }
+
+            Image saveImage = ZoomImage(fullImage, srcRect, dstRect);
+
+            using (var bmp = new Bitmap(dstRect.Width, dstRect.Height))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.DrawImage(saveImage, dstRect, dstRect, GraphicsUnit.Pixel);
+
+                // Copy original metadata into the saved bitmap if available
+                if (originalPropertyItems != null)
+                {
+                    foreach (var prop in originalPropertyItems)
+                    {
+                        if (prop == null) continue;
+                        try
+                        {
+                            // Some property items may not be valid for the new image; ignore failures
+                            if (prop.Id == EXIFOrientationID)
+                            {
+                                // EXIF Orientation tag: set to1 (Horizontal)
+                                try
+                                {
+                                    var newProp = (PropertyItem)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(PropertyItem));
+                                    newProp.Id = 274;
+                                    newProp.Type = 3; // SHORT
+                                    newProp.Len = 2;
+                                    newProp.Value = new byte[] { 1, 0 }; // little-endian1
+                                    bmp.SetPropertyItem(newProp);
+                                }
+                                catch { }
+                            }
+                            else
+                            {
+                                try { bmp.SetPropertyItem(prop); } catch { }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                // Add ImageEditingSoftware (ID=42043) and ImageEditor (ID=42040)
+                try
+                {
+                    // Helper to create a PropertyItem instance without public ctor
+                    Func<int, short, byte[], PropertyItem> makeProp = (id, type, val) =>
+                    {
+                        var pi = (PropertyItem)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(PropertyItem));
+                        pi.Id = id;
+                        pi.Type = type;
+                        pi.Len = val?.Length ?? 0;
+                        pi.Value = val;
+                        return pi;
+                    };
+
+                    string software = "PhotoOrganizer (BitRate27)";
+                    byte[] softwareBytes = Encoding.ASCII.GetBytes(software + "\0");
+                    var softwareProp = makeProp(42043, 2, softwareBytes); // Type2 = ASCII
+                    try { bmp.SetPropertyItem(softwareProp); } catch { }
+
+                    string editor = Environment.UserName ?? string.Empty;
+                    byte[] editorBytes = Encoding.ASCII.GetBytes(editor + "\0");
+                    var editorProp = makeProp(42040, 2, editorBytes);
+                    try { bmp.SetPropertyItem(editorProp); } catch { }
+                }
+                catch
+                {
+                    // ignore any failures creating/setting custom metadata
+                }
+
+                var encoded = new MemoryStream();
+                bmp.Save(encoded, System.Drawing.Imaging.ImageFormat.Jpeg);
+                return encoded;
+            }
+        }
+
+        private string GetSaveFileName()
+        {
+            return string.IsNullOrEmpty(currentFilePath)
+                ? "image_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".jpg"
+                : Path.GetFileName(currentFilePath);
+        }
+
+        // Saves to the storage folder without ever replacing an existing file
+        private void SavePhoto()
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(storageFolderPath) || !Directory.Exists(storageFolderPath))
+                {
+                    MessageBox.Show(this, "Please select a storage folder first, using File > Folder...", "No Storage Folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (pictureBox.Image == null)
+                {
+                    UpdateStatus("No image to save");
+                    return;
+                }
+
+                using (var encoded = EncodePhoto())
+                {
+                    string destPath = WriteToNewJpegFile(storageFolderPath, GetSaveFileName(), encoded);
+                    UpdateStatus($"Saved: {destPath}");
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowSaveError(ex);
+            }
+        }
+
+        // Saves under a name the user picks. Replaces an existing file only if the user confirms it in the dialog.
+        private void SavePhotoAs()
+        {
+            try
+            {
+                if (pictureBox.Image == null)
+                {
+                    UpdateStatus("No image to save");
+                    return;
+                }
+
+                // Encode before showing the dialog: a new photo can arrive while it is open
+                using (var encoded = EncodePhoto())
+                using (var dlg = new SaveFileDialog())
+                {
+                    dlg.Title = "Save as";
+                    dlg.Filter = "JPEG photo (*.jpg;*.jpeg)|*.jpg;*.jpeg";
+                    dlg.DefaultExt = "jpg";
+                    dlg.RestoreDirectory = true;
+                    dlg.FileName = Path.GetFileNameWithoutExtension(GetSaveFileName()) + ".jpg";
+                    if (!string.IsNullOrEmpty(storageFolderPath) && Directory.Exists(storageFolderPath)) dlg.InitialDirectory = storageFolderPath;
+                    dlg.FileOk += (s, e) =>
+                    {
+                        if (IsJpegFileName(dlg.FileName)) return;
+                        e.Cancel = true;
+                        MessageBox.Show(this, "Photos are saved as JPEG. Please use a name ending in .jpg or .jpeg.", "Save as", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    };
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+                    WriteOrReplaceFile(dlg.FileName, encoded);
+                    UpdateStatus($"Saved: {dlg.FileName}");
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowSaveError(ex);
+            }
+        }
+
+        private void ShowSaveError(Exception ex)
+        {
+            UpdateStatus($"Error saving image: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        private static bool IsJpegFileName(string fileName)
+        {
+            string ext = Path.GetExtension(fileName);
+            return ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Writes a temporary file first, so a failed write (e.g. disk full) leaves any existing file intact
+        private static void WriteOrReplaceFile(string path, MemoryStream data)
+        {
+            string tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var file = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write))
+                {
+                    data.WriteTo(file);
+                }
+                File.Delete(path);
+            }
+            catch
+            {
+                try { File.Delete(tempPath); } catch { }
+                throw;
+            }
+            File.Move(tempPath, path);
+        }
+
+        // Starts or stops watching to match the menu option. Returns false if watching could not start.
         private bool UpdateGooglePhotosWatcher()
         {
             try
             {
                 if (googlePhotosWatcher == null) googlePhotosWatcher = new GooglePhotosWatcher(this, OpenFile);
 
-                if (googlePhotosToggle.Checked) googlePhotosWatcher.Start(GooglePhotosWatcher.GetDownloadsFolder());
+                if (googlePhotosMenuItem.Checked) googlePhotosWatcher.Start(GooglePhotosWatcher.GetDownloadsFolder());
                 else googlePhotosWatcher.Stop();
                 return true;
             }
@@ -909,10 +931,7 @@ namespace PhotoFileViewer
         {
             string baseName = Path.GetFileNameWithoutExtension(sourceFileName);
             string ext = Path.GetExtension(sourceFileName);
-            if (!ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
-            {
-                ext = ".jpg";
-            }
+            if (!IsJpegFileName(sourceFileName)) ext = ".jpg";
 
             string destPath = Path.Combine(folder, baseName + ext);
             FileStream file = null;
@@ -1098,7 +1117,7 @@ namespace PhotoFileViewer
                 bool diminishedQuality = false;
                 if (!string.Equals(saveResolution, "Original", StringComparison.OrdinalIgnoreCase))
                 {
-                    Rectangle dstRect = GetFixedResolutionRect(aspectComboBox.SelectedItem as string,
+                    Rectangle dstRect = GetFixedResolutionRect(aspectRatio,
                         saveResolution);
 
                     // Show red border if the source rectangle is smaller than the destination rectangle
@@ -1125,7 +1144,7 @@ namespace PhotoFileViewer
                 // If requested, draw a grid inside the overlay rectangle
                 if (showRotationGrid)
                 {
-                    var aspect = aspectComboBox.SelectedItem as string ?? "16:9";
+                    var aspect = aspectRatio;
                     int cols = 16, rows = 9;
                     if (string.Equals(aspect, "4:5", StringComparison.OrdinalIgnoreCase)) { cols = 4; rows = 5; }
                     else if (string.Equals(aspect, "Square", StringComparison.OrdinalIgnoreCase)) { cols = 5; rows = 5; }
@@ -1817,11 +1836,11 @@ namespace PhotoFileViewer
                                     // Set initial zoomFactor so that the original image fits within the overlay rectangle
                                     if (originalImage.Width > originalImage.Height)
                                     {
-                                        aspectComboBox.SelectedItem = "16:9";
+                                        SetAspect("16:9");
                                     }
                                     else
                                     {
-                                        aspectComboBox.SelectedItem = "4:5";
+                                        SetAspect("4:5");
                                     }
                                     zoomFactor = maxZoomFactor(true, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
 
@@ -2005,11 +2024,11 @@ namespace PhotoFileViewer
                             // Set initial zoomFactor so that the original image fits within the overlay rectangle
                             if (originalImage.Width > originalImage.Height)
                             {
-                                aspectComboBox.SelectedItem = "16:9";
+                                SetAspect("16:9");
                             }
                             else
                             {
-                                aspectComboBox.SelectedItem = "4:5";
+                                SetAspect("4:5");
                             }
                             zoomFactor = maxZoomFactor(true, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
 
@@ -2200,37 +2219,18 @@ namespace PhotoFileViewer
                     try { storageFolderTextBox.Text = storageFolderPath; } catch { }
                 }
 
-                if (!string.IsNullOrEmpty(settings.Aspect))
-                {
-                    for (int i = 0; i < aspectComboBox.Items.Count; i++)
-                    {
-                        if (string.Equals(aspectComboBox.Items[i].ToString(), settings.Aspect, StringComparison.OrdinalIgnoreCase))
-                        {
-                            aspectComboBox.SelectedIndex = i;
-                            break;
-                        }
-                    }
-                }
+                string aspect = Array.Find(AspectOptions, o => o.Equals(settings.Aspect, StringComparison.OrdinalIgnoreCase));
+                if (aspect != null) SetAspect(aspect);
 
-                if (!string.IsNullOrEmpty(settings.SaveResolution))
-                {
-                    for (int i = 0; i < resolutionComboBox.Items.Count; i++)
-                    {
-                        if (string.Equals(resolutionComboBox.Items[i].ToString(), settings.SaveResolution, StringComparison.OrdinalIgnoreCase))
-                        {
-                            resolutionComboBox.SelectedIndex = i;
-                            saveResolution = settings.SaveResolution;
-                            break;
-                        }
-                    }
-                }
+                string resolution = Array.Find(SaveResolutionOptions, o => o.Equals(settings.SaveResolution, StringComparison.OrdinalIgnoreCase));
+                if (resolution != null) SetSaveResolution(resolution);
 
                 if (settings.FormWidth > 100 && settings.FormHeight > 100)
                 {
                     this.Size = new Size(settings.FormWidth, settings.FormHeight);
                 }
 
-                googlePhotosToggle.Checked = settings.OpenGooglePhotosDownloads;
+                googlePhotosMenuItem.Checked = settings.OpenGooglePhotosDownloads;
             }
             catch
             {
@@ -2246,11 +2246,11 @@ namespace PhotoFileViewer
                 var settings = new UserSettings
                 {
                     StorageFolderPath = storageFolderPath ?? string.Empty,
-                    Aspect = aspectComboBox.SelectedItem as string ?? string.Empty,
+                    Aspect = aspectRatio,
                     SaveResolution = saveResolution ?? "High",
                     FormWidth = this.Size.Width,
                     FormHeight = this.Size.Height,
-                    OpenGooglePhotosDownloads = googlePhotosToggle.Checked
+                    OpenGooglePhotosDownloads = googlePhotosMenuItem.Checked
                 };
                 var json = JsonConvert.SerializeObject(settings, Formatting.Indented);
                 File.WriteAllText(settingsFilePath, json);
