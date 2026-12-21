@@ -2,3 +2,4 @@
 bin
 obj
 apiKey.cs
+packages/

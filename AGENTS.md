@@ -1,0 +1,122 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository.
+
+## What this is
+
+PhotoOrganizer is a single-window Windows Forms app for quickly cropping, straightening and re-saving photos. The user opens a photo (normally by opening the file with the app, which passes its path as the first argument), frames it under a fixed-aspect overlay, and saves the framed area as a JPEG to a chosen storage folder.
+
+- C# / .NET Framework 4.7.2, WinForms, GDI+ (`System.Drawing`). Windows only.
+- Old-style (non-SDK) `.csproj` with `packages.config`.
+- Dependencies: Magick.NET (HEIC/HEIF decoding), Newtonsoft.Json (settings, geocoding response).
+
+## Build and run
+
+Use Visual Studio 2022 or its MSBuild. **`dotnet build` does not work** with this project (it fails in `GenerateResource`).
+
+```powershell
+$msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+& $msbuild PhotoOrganizer.sln /restore /p:RestorePackagesConfig=true /v:minimal /p:Configuration=Debug
+```
+
+```powershell
+.\bin\Debug\PhotoOrganizer.exe "C:\path\to\photo.jpg"
+```
+
+- `packages/` is not in Git. The command above downloads the packages (over 100 MB the first time); Visual Studio does it automatically on build. Build the `.sln`, not the `.csproj`, so they land in the right folder.
+- The app is single-instance. If a copy is already running, a new launch hands its file to that copy and exits, so **close the running app before testing a new build** (it also locks the exe).
+- There are no automated tests, linter or CI. A clean build is the only automated check; verify behavior by hand (see the checklist below).
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `Program.cs` | The whole app: `PhotoViewerForm` (UI, imaging, EXIF, geocoding, settings, IPC) and `Program.Main` |
+| `apiKey.cs` | Google Geocoding API key constant (see below) |
+| `Properties/` | Generated Visual Studio files; effectively unused |
+| `packages/` | Downloaded NuGet packages, ignored by Git; do not edit, search or commit |
+
+The UI is built by hand in `InitializeComponent()`. There is no `.Designer.cs`, so don't use the WinForms designer on it. The code's namespace is `PhotoFileViewer`, although the project and assembly are named `PhotoOrganizer`.
+
+## API key: do not commit
+
+The committed `apiKey.cs` contains only the placeholder `YOUR_KEY_HERE`. A developer's copy may contain a real key, hidden from `git status` with `assume-unchanged`. The `.gitignore` entry does **not** protect it, because the file is tracked.
+
+- Never print, log or commit the value, and don't run `git add -f apiKey.cs` or `--no-assume-unchanged`.
+- After a fresh clone, run this before adding a real key:
+
+```powershell
+git update-index --assume-unchanged apiKey.cs
+```
+
+Without a valid key the app still works; it just doesn't show an address. A comment in `Program.cs` mentions a `GOOGLE_GEOCODE_API_KEY` environment variable, but that is out of date and is not read.
+
+## How the imaging works
+
+Three coordinate spaces matter; most bugs here come from mixing them up.
+
+1. **`originalImage`**: the decoded photo, with EXIF orientation 3/6/8 already applied.
+2. **`fullImage`**: a black square canvas, 3x the photo's longest side (capped at 16000 px), with the photo, including any fine rotation, drawn in the center. The margin gives room to pan and rotate.
+3. **`pictureBox`**: the screen view, showing a region of `fullImage`.
+
+State linking them:
+
+- `fullImageClipCenter`: the `fullImage` point at the center of the view.
+- `zoomFactor`: `fullImage` pixels per screen pixel, so **larger means zoomed out**.
+- `overlayRectangle`: the crop frame, in `pictureBox` coordinates.
+
+Key methods:
+
+- `updatePictureBoxImage()` re-renders the view. After changing any of the state above, call it, then `pictureBox.Refresh()`. Pass `fastPreview: true` only from continuous input (dragging, wheel): it draws quickly at low quality, and `fullQualityTimer` redraws at full quality 200 ms after movement stops. Saving must always use full quality.
+- `GetOverlayRectangleOnFullImage()` maps the crop frame to `fullImage`. Both saving and the quality warning use it.
+- `maxZoomFactor(fill, ...)` returns the fill (`true`) or fit (`false`) zoom.
+- `GetFixedResolutionRect()` holds the High/Low output sizes. "Original" saves the crop at its native size.
+
+A red crop frame means the crop has fewer pixels than the output, so saving would upscale it.
+
+**Controls:** left-drag pans, right-drag draws a line to level the photo against, the wheel zooms at the cursor, and Ctrl+wheel zooms finely.
+
+## Other behavior
+
+- **HEIC:** Magick.NET is used only when the extension is `.heic`/`.heif` **and** the data is HEIF (`IsHeifData`), and it is told to decode only HEIC. Keep both limits: they stop disguised files reaching ImageMagick's other decoders. JPEG data named `.heic` (older versions saved these) opens through the normal GDI+ path.
+- **Saving:** output is always JPEG, named after the source photo (`photo.heic` becomes `photo.jpg`). `WriteToNewJpegFile` **must never overwrite an existing file**, since it could be an original; it adds ` (1)`, ` (2)` and so on instead.
+- **Metadata:** `originalPropertyItems` is copied to the saved JPEG, along with editor tags 42043 (software) and 42040 (Windows user name). Orientation is applied to the pixels, so it must not be carried over with its old value. `PropertyItem` has no public constructor, hence `FormatterServices.GetUninitializedObject`.
+- **Location:** GPS coordinates are sent to Google's Geocoding API to get an address. If a photo has no GPS data, a text box accepts `lat,lon`, which is written to the EXIF data on save.
+- **Settings:** stored in `%APPDATA%\PhotoOrganizer\settings.json` (`UserSettings` class). Load and save errors are ignored.
+- **Single instance:** a `Global\PhotoFileViewerMutex` mutex plus the `PhotoFileViewerPipe` named pipe. The pipe listener runs on a background thread, so UI work must be marshalled with `Invoke`/`BeginInvoke`, as `OpenFile` and `UpdateStatus` do.
+
+## Pitfalls when editing
+
+- **`OpenFile` contains two near-identical copies of the load logic**, one for HEIC/HEIF and one for everything else. Apply load changes to both, or extract a shared method first.
+- **The `fullImage` canvas is built in five places**: twice in `OpenFile`, plus `applyRotation`, Rotate CW and `PictureBox_MouseUp`. Keep the size formula the same in all of them, and keep `Format32bppPArgb`: fast previews are many times slower in other formats.
+- **Adding an aspect ratio** means updating `aspectComboBox.Items`, `GetFixedResolutionRect` and the grid dimensions in `PictureBox_Paint`.
+- **Memory:** the app runs as a 32-bit process (`Prefer32Bit` default) and one canvas can take up to 1 GB. Rotating briefly holds two. Dispose replaced bitmaps and avoid extra full-size copies.
+- **Empty `catch { }` blocks are common**, so failures can be silent. When something does nothing, check for a swallowed exception first. Report errors in new code with `UpdateStatus`.
+- `ZoomImage` returns `null` when the source is empty or the aspect ratios differ (a coarse integer comparison).
+
+## Known issues
+
+Existing behavior, found by reading the code. Don't rely on it, and don't change it as a side effect of other work.
+
+- Right-drag rotation replaces the previous angle instead of adding to it, and Rotate CW discards any fine rotation.
+- Opening a photo with GPS data can block the UI for up to 2 seconds while waiting for geocoding.
+- Mirrored EXIF orientations (2, 4, 5, 7) are not handled.
+
+## Conventions
+
+- Keep to C# 7.3, the default for .NET Framework 4.7.2: no nullable reference types, `using` declarations or switch expressions.
+- Stay on .NET Framework and `packages.config` unless asked to migrate.
+- `Program.cs` is UTF-8 with BOM and CRLF in the working tree; preserve that to avoid whole-file diffs.
+- Keep changes focused; don't reformat unrelated code.
+- Commit messages are short and imperative, e.g. `Add rotate clockwise`.
+- Upgrading a package means updating `packages.config` and the versioned paths in `PhotoOrganizer.csproj`. Magick.NET gets frequent security fixes; `NU190x` build warnings mean an upgrade is due.
+
+## Manual test checklist
+
+Use **copies** of photos and a separate storage folder.
+
+1. Open a landscape JPEG, a portrait phone JPEG and a HEIC file; each should appear upright and fill the frame.
+2. Pan, zoom, right-drag to level, then use Reset, Rotate CW, Flip, Show All and Fill.
+3. Change the aspect and resolution, and resize the window.
+4. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again into the photo's own folder; the original must be unchanged and a numbered copy created.
+5. With the app open, launch it with another file; the photo should open in the existing window.

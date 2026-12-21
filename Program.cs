@@ -68,6 +68,9 @@ namespace PhotoFileViewer
         private Point dragStartCenter;
         private const int EXIFOrientationID = 274;
 
+        // Zooming and dragging draw a fast preview; this redraws at full quality once movement pauses
+        private readonly System.Windows.Forms.Timer fullQualityTimer = new System.Windows.Forms.Timer { Interval = 200 };
+
         // Right-button dragging for rotation
         private bool isRightDragging = false;
         private Point rightDragStart;
@@ -142,14 +145,18 @@ namespace PhotoFileViewer
                 // Will be placed in the layout's first row
                 BackColor = Color.Gainsboro,
                 Padding = new Padding(5),
+                Margin = new Padding(0),
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Fill
             };
 
             // Create a small flow panel to hold the aspect combo and the Flip button inline
             var flow = new FlowLayoutPanel
             {
-                Dock = DockStyle.Left,
+                Dock = DockStyle.Top,
                 AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false,
                 Margin = new Padding(0),
@@ -160,7 +167,7 @@ namespace PhotoFileViewer
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Width = 80,
-                Margin = new Padding(0, 6, 8, 6)
+                Margin = new Padding(0, 4, 8, 4)
             };
             aspectComboBox.Items.AddRange(new object[] { "16:9", "4:5", "Square" });
             aspectComboBox.SelectedIndex = 0; // default to16:9
@@ -184,7 +191,7 @@ namespace PhotoFileViewer
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Width = 80,
-                Margin = new Padding(0, 6, 8, 6)
+                Margin = new Padding(0, 4, 8, 4)
             };
             resolutionComboBox.Items.AddRange(new object[] { "High", "Low", "Original" });
             resolutionComboBox.SelectedIndex = 0; // default High
@@ -205,7 +212,7 @@ namespace PhotoFileViewer
                 Text = "Grid",
                 Appearance = Appearance.Button,
                 AutoSize = true,
-                Margin = new Padding(0, 6, 8, 6),
+                Margin = new Padding(0, 4, 8, 4),
                 Checked = false
             };
             gridToggle.CheckedChanged += (s, e) =>
@@ -219,7 +226,7 @@ namespace PhotoFileViewer
             {
                 Text = "Reset",
                 AutoSize = true,
-                Margin = new Padding(0, 6, 4, 6)
+                Margin = new Padding(0, 4, 8, 4)
             };
 
             // Helper to apply rotation around original image center and rebuild fullImage
@@ -232,7 +239,7 @@ namespace PhotoFileViewer
                     int max = Math.Max(originalImage.Width, originalImage.Height);
                     int fullW = Math.Min(16000, max * 3);
                     int fullH = Math.Min(16000, max * 3);
-                    var big = new Bitmap(fullW, fullH);
+                    var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
                     using (var g = Graphics.FromImage(big))
                     {
                         g.Clear(Color.Black);
@@ -283,7 +290,7 @@ namespace PhotoFileViewer
                     int max = Math.Max(originalImage.Width, originalImage.Height);
                     int fullW = Math.Min(16000, max *3);
                     int fullH = Math.Min(16000, max *3);
-                    var big = new Bitmap(fullW, fullH);
+                    var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
                     using (var g = Graphics.FromImage(big))
                     {
                         g.Clear(Color.Black);
@@ -415,6 +422,8 @@ namespace PhotoFileViewer
             flow.Controls.Add(flipButton);
             flow.Controls.Add(showAllButton);
             flow.Controls.Add(fillButton);
+            // Center each control vertically within the row
+            foreach (Control c in flow.Controls) c.Anchor = AnchorStyles.None;
             controlPanel.Controls.Add(flow);
 
             // Status label (will be in bottom row)
@@ -425,6 +434,7 @@ namespace PhotoFileViewer
                 TextAlign = ContentAlignment.MiddleLeft,
                 Font = new Font("Segoe UI", 10, FontStyle.Bold),
                 Padding = new Padding(10, 5, 10, 5),
+                Margin = new Padding(0),
                 BackColor = Color.LightBlue,
                 Dock = DockStyle.Fill
             };
@@ -463,6 +473,7 @@ namespace PhotoFileViewer
             var photoInfoPanel = new Panel
             {
                 Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, 0, 1), // thin divider above the status label
                 BackColor = Color.LightBlue
             };
             photoInfoPanel.Controls.Add(photoInfo);
@@ -551,7 +562,7 @@ namespace PhotoFileViewer
                     }
 
                     UpdateStatus($"Zoom factor: {zoomFactor:0.00}");
-                    updatePictureBoxImage();
+                    updatePictureBoxImage(fastPreview: true);
                     pictureBox.Refresh();
                 }
                 catch (Exception ex)
@@ -593,40 +604,43 @@ namespace PhotoFileViewer
             {
                 BackColor = Color.WhiteSmoke,
                 Padding = new Padding(5),
+                Margin = new Padding(0),
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Fill
             };
 
             // Use a TableLayoutPanel so the Browse button stays visible regardless of window width
             var layout = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
+                Dock = DockStyle.Top,
                 ColumnCount = 4,
                 RowCount = 1,
-                AutoSize = false
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink
             };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110F)); // label width
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // label
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F)); // textbox fills remaining space
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // browse button
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); // save button
-            // Fixed row height so we can vertically center controls
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            // Row grows to fit the buttons so they are never cropped. Controls in it must not use
+            // DockStyle.Fill: they would stretch to the row while the row sizes to them.
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             Label storageLabel = new Label
             {
                 Text = "Storage folder:",
-                AutoSize = false,
-                // Let the cell sizing and Dock control vertical alignment
+                AutoSize = true,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Font = new Font("Segoe UI", 9, FontStyle.Bold),
                 ForeColor = Color.DarkSlateGray,
-                Dock = DockStyle.Fill,
+                Anchor = AnchorStyles.Left,
                 Margin = new Padding(0, 0, 5, 0)
             };
 
             storageFolderTextBox = new TextBox
             {
                 ReadOnly = true,
-                Dock = DockStyle.Fill,
                 Margin = new Padding(0, 3, 5, 3),
                 Anchor = AnchorStyles.Left | AnchorStyles.Right
             };
@@ -634,9 +648,8 @@ namespace PhotoFileViewer
             browseButton = new Button
             {
                 Text = "Browse...",
-                AutoSize = false,
-                Dock = DockStyle.Fill,
-                Height = 24,
+                AutoSize = true,
+                Anchor = AnchorStyles.None,
                 Margin = new Padding(0, 3, 0, 3),
                 FlatStyle = FlatStyle.Standard
             };
@@ -666,9 +679,8 @@ namespace PhotoFileViewer
             var saveButton = new Button
             {
                 Text = "Save",
-                AutoSize = false,
-                Dock = DockStyle.Fill,
-                Height = 24,
+                AutoSize = true,
+                Anchor = AnchorStyles.None,
                 Margin = new Padding(6, 3, 0, 3),
                 FlatStyle = FlatStyle.Standard
             };
@@ -772,11 +784,13 @@ namespace PhotoFileViewer
                             fileName = Path.GetFileName(currentFilePath);
                         }
 
-                        string destPath = Path.Combine(storageFolderPath, fileName);
-                        // Choose JPEG encoder to save; overwrite if exists
-                        bmp.Save(destPath, System.Drawing.Imaging.ImageFormat.Jpeg);
-
-
+                        // Encode fully before creating the file so a failed encode leaves nothing behind
+                        using (var encoded = new MemoryStream())
+                        {
+                            bmp.Save(encoded, System.Drawing.Imaging.ImageFormat.Jpeg);
+                            string destPath = WriteToNewJpegFile(storageFolderPath, fileName, encoded);
+                            UpdateStatus($"Saved: {destPath}");
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -803,9 +817,9 @@ namespace PhotoFileViewer
                 Margin = new Padding(0)
             };
 
-            mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F)); // controlPanel
+            mainLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // controlPanel sizes to its controls
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F)); // imagePanel fills remaining
-            mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F)); // storageFolderPanel
+            mainLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // storageFolderPanel sizes to its controls
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F)); // photoInfo
             mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F)); // statusLabel
 
@@ -817,6 +831,10 @@ namespace PhotoFileViewer
 
             this.Controls.Add(mainLayout);
 
+            // Keep the window wide enough to show every toolbar button
+            int borderWidth = this.Width - this.ClientSize.Width;
+            this.MinimumSize = new Size(flow.PreferredSize.Width + controlPanel.Padding.Horizontal + borderWidth, 350);
+
             // Compute initial overlay rectangle now that controls and sizes are set
             overlayRectangle = computeOverlayRectangle(aspectComboBox.SelectedItem as string, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
             // Ensure the image is rendered with the initial overlay
@@ -825,9 +843,70 @@ namespace PhotoFileViewer
 
             this.SizeChanged += (s, e) => { SaveUserSettings(); };
             this.FormClosing += (s, e) => { SaveUserSettings(); isRunning = false; };
+
+            fullQualityTimer.Tick += (s, e) =>
+            {
+                try
+                {
+                    updatePictureBoxImage();
+                    pictureBox.Refresh();
+                }
+                catch (Exception ex)
+                {
+                    UpdateStatus($"Error drawing image: {ex.Message}");
+                }
+            };
+            this.FormClosed += (s, e) => fullQualityTimer.Dispose();
         }
-        private void updatePictureBoxImage()
+
+        // Writes JPEG data to a new file in the folder and returns its path. Never overwrites an existing
+        // file: adds " (1)", " (2)", ... when the name is taken. Non-JPEG extensions are replaced with .jpg.
+        private static string WriteToNewJpegFile(string folder, string sourceFileName, MemoryStream jpegData)
         {
+            string baseName = Path.GetFileNameWithoutExtension(sourceFileName);
+            string ext = Path.GetExtension(sourceFileName);
+            if (!ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
+            {
+                ext = ".jpg";
+            }
+
+            string destPath = Path.Combine(folder, baseName + ext);
+            FileStream file = null;
+            for (int n = 1; file == null; n++)
+            {
+                try
+                {
+                    // CreateNew fails if the file exists, so an existing photo can never be replaced
+                    file = new FileStream(destPath, FileMode.CreateNew, FileAccess.Write);
+                }
+                catch (IOException) when (File.Exists(destPath))
+                {
+                    destPath = Path.Combine(folder, $"{baseName} ({n}){ext}");
+                }
+            }
+
+            try
+            {
+                using (file)
+                {
+                    jpegData.WriteTo(file);
+                }
+            }
+            catch
+            {
+                // Remove the partial file we just created (e.g. disk full)
+                try { File.Delete(destPath); } catch { }
+                throw;
+            }
+            return destPath;
+        }
+
+        private void updatePictureBoxImage(bool fastPreview = false)
+        {
+            // Restart the countdown on every preview; a full-quality draw makes a pending one unnecessary
+            fullQualityTimer.Stop();
+            if (fastPreview) fullQualityTimer.Start();
+
             if (pictureBox.Image != null)
             {
                 var old = pictureBox.Image;
@@ -854,7 +933,7 @@ namespace PhotoFileViewer
                         (int)Math.Round((double)pbh * zoomFactor));
                     Rectangle dstArea = new Rectangle(0, 0, pbw, pbh);
 
-                    pictureBox.Image = ZoomImage(fullImage, srcArea, dstArea);
+                    pictureBox.Image = ZoomImage(fullImage, srcArea, dstArea, fastPreview);
                     //pictureBox.Image = ClipImage(fullImage, srcArea);
                 }
             }
@@ -953,10 +1032,15 @@ namespace PhotoFileViewer
 
                 if (pictureBox.Image != null)
                 {
+                    // These also affect how the overlay below is blended
                     e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     e.Graphics.CompositingQuality = CompositingQuality.HighQuality;
+                }
 
+                // PictureBox has already drawn the image; only redraw it if it doesn't match the control size
+                if (pictureBox.Image != null && pictureBox.Image.Size != pictureBox.ClientSize)
+                {
                     e.Graphics.DrawImage(pictureBox.Image, new Rectangle(0, 0, w, h));
                 }
 
@@ -1116,7 +1200,7 @@ namespace PhotoFileViewer
             newCenterY = Math.Max(0, Math.Min(newCenterY, fullImage.Height - 1));
 
             fullImageClipCenter = new Point(newCenterX, newCenterY);
-            updatePictureBoxImage();
+            updatePictureBoxImage(fastPreview: true);
             pictureBox.Refresh();
         }
 
@@ -1219,7 +1303,7 @@ namespace PhotoFileViewer
                     int max = Math.Max(originalImage.Width, originalImage.Height);
                     int fullW = Math.Min(16000, max * 3);
                     int fullH = Math.Min(16000, max * 3);
-                    var big = new Bitmap(fullW, fullH);
+                    var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
                     using (var g = Graphics.FromImage(big))
                     {
                         g.Clear(Color.Black);
@@ -1289,8 +1373,8 @@ namespace PhotoFileViewer
         }
 
         // Zoom the image around the given center. Takes and area of the source (srcArea) and make returns a new image
-        // the size of the destination area (dstArea).
-        private Image ZoomImage(Image source, Rectangle srcArea, Rectangle dstArea)
+        // the size of the destination area (dstArea). fastPreview trades quality for speed; never use it for saving.
+        private Image ZoomImage(Image source, Rectangle srcArea, Rectangle dstArea, bool fastPreview = false)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
 
@@ -1304,12 +1388,20 @@ namespace PhotoFileViewer
                 return null;
             }
 
-            var bmp = new Bitmap(dstArea.Width, dstArea.Height);
+            var bmp = new Bitmap(dstArea.Width, dstArea.Height, PixelFormat.Format32bppPArgb);
             using (Graphics g = Graphics.FromImage(bmp))
             {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.CompositingQuality = CompositingQuality.HighQuality;
+                if (fastPreview)
+                {
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                }
+                else
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.CompositingQuality = CompositingQuality.HighQuality;
+                }
                 g.DrawImage(source, dstArea, srcArea, GraphicsUnit.Pixel);
             }
 
@@ -1515,6 +1607,12 @@ namespace PhotoFileViewer
             catch { }
         }
 
+        // HEIC/HEIF files start with a box whose type, at offset 4, is "ftyp"
+        private static bool IsHeifData(byte[] data)
+        {
+            return data.Length >= 12 && data[4] == 'f' && data[5] == 't' && data[6] == 'y' && data[7] == 'p';
+        }
+
         public void OpenFile(string filePath)
         {
             if (InvokeRequired)
@@ -1548,11 +1646,12 @@ namespace PhotoFileViewer
                 byte[] bytes = File.ReadAllBytes(filePath);
                 // Support HEIC/HEIF via ImageMagick: convert to JPEG in-memory so System.Drawing can read EXIF
                 bool usedMagick = false;
-                if (ext == ".heic" || ext == ".heif")
+                // Files that only have the extension (e.g. JPEG data named .heic) use the normal path below
+                if ((ext == ".heic" || ext == ".heif") && IsHeifData(bytes))
                 {
                     try
                     {
-                        using (var mag = new MagickImage(bytes))
+                        using (var mag = new MagickImage(bytes, new MagickReadSettings { Format = MagickFormat.Heic }))
                         {
                             // preserve profiles by writing as JPEG
                             using (var ms2 = new MemoryStream())
@@ -1653,7 +1752,7 @@ namespace PhotoFileViewer
                                     int max = Math.Max(originalImage.Width, originalImage.Height);
                                     int fullW = Math.Min(16000, max * 3);
                                     int fullH = Math.Min(16000, max * 3);
-                                    var big = new Bitmap(fullW, fullH);
+                                    var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
                                     using (var g = Graphics.FromImage(big))
                                     {
                                         g.Clear(Color.Black);
@@ -1841,7 +1940,7 @@ namespace PhotoFileViewer
                             int max = Math.Max(originalImage.Width, originalImage.Height);
                             int fullW = Math.Min(16000, max * 3);
                             int fullH = Math.Min(16000, max * 3);
-                            var big = new Bitmap(fullW, fullH);
+                            var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
                             using (var g = Graphics.FromImage(big))
                             {
                                 g.Clear(Color.Black);
