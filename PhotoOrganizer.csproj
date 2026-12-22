@@ -59,9 +59,38 @@
   <ItemGroup>
     <Compile Include="apiKey.cs" />
     <Compile Include="GooglePhotosWatcher.cs" />
-    <Compile Include="Program.cs">
+    <Compile Include="ImageGeometry.cs" />
+    <Compile Include="JpegFile.cs" />
+    <Compile Include="PhotoViewerForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="PhotoViewerForm.Editing.cs">
+      <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="PhotoViewerForm.Layout.cs">
+      <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="PhotoViewerForm.Location.cs">
+      <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="PhotoViewerForm.Menu.cs">
+      <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="PhotoViewerForm.Mouse.cs">
+      <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="PhotoViewerForm.Opening.cs">
+      <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="PhotoViewerForm.Saving.cs">
+      <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="PhotoViewerForm.View.cs">
+      <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Program.cs" />
+    <Compile Include="SingleInstance.cs" />
+    <Compile Include="UserSettings.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <EmbeddedResource Include="Properties\Resources.resx">
       <Generator>ResXFileCodeGenerator</Generator>

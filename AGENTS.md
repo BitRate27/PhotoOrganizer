@@ -31,11 +31,28 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 
 | Path | Purpose |
 | --- | --- |
-| `Program.cs` | Nearly all of the app: `PhotoViewerForm` (UI, imaging, EXIF, geocoding, settings, IPC) and `Program.Main` |
+| `Program.cs` | `Program.Main` and the single-instance check |
+| `PhotoViewerForm.cs` | The main window: all its fields, constructor, status line, settings load/save, bring to front, Google Photos watcher on/off |
+| `PhotoViewerForm.Layout.cs` | `InitializeComponent()`: builds the window |
+| `PhotoViewerForm.Menu.cs` | Menu bar, `SetAspect`, `SetSaveResolution`, Open and Folder dialogs |
+| `PhotoViewerForm.Opening.cs` | `OpenFile`, including HEIC, EXIF orientation and metadata capture |
+| `PhotoViewerForm.Editing.cs` | Edit menu commands: rotate, flip, show all, fill, reset |
+| `PhotoViewerForm.View.cs` | `updatePictureBoxImage`, resize, and painting of the crop frame and grid |
+| `PhotoViewerForm.Mouse.cs` | Wheel zoom, left-drag pan, right-drag level |
+| `PhotoViewerForm.Saving.cs` | Save, Save as, JPEG encoding with metadata |
+| `PhotoViewerForm.Location.cs` | GPS reading, address lookup, typed-in coordinates |
+| `ImageGeometry.cs` | Zoom, crop and output size calculations, `ZoomImage` |
+| `JpegFile.cs` | Writes saved photos, including the never-overwrite rule |
+| `SingleInstance.cs` | Named pipe that passes a photo to the running copy |
+| `UserSettings.cs` | Data class for `settings.json` |
 | `GooglePhotosWatcher.cs` | Detects photos downloaded from Google Photos (see below) |
 | `apiKey.cs` | Google Geocoding API key constant (see below) |
 | `Properties/` | Generated Visual Studio files; effectively unused |
 | `packages/` | Downloaded NuGet packages, ignored by Git; do not edit, search or commit |
+
+`PhotoViewerForm` is one `partial` class spread over the `PhotoViewerForm.*.cs` files. Keep its fields in `PhotoViewerForm.cs`, and put code that doesn't need the window in its own class.
+
+The `.csproj` lists every source file by hand, so **add a `<Compile>` entry for each new `.cs` file** (with `<DependentUpon>PhotoViewerForm.cs</DependentUpon>` for parts of the form).
 
 The UI is built by hand in `InitializeComponent()`. There is no `.Designer.cs`, so don't use the WinForms designer on it. `BuildMenu()` creates the File/Edit/View menu bar; each command calls its own method (`SavePhoto`, `RotateClockwise`, and so on). The code's namespace is `PhotoFileViewer`, although the project and assembly are named `PhotoOrganizer`.
 
@@ -50,7 +67,7 @@ The committed `apiKey.cs` contains only the placeholder `YOUR_KEY_HERE`. A devel
 git update-index --assume-unchanged apiKey.cs
 ```
 
-Without a valid key the app still works; it just doesn't show an address. A comment in `Program.cs` mentions a `GOOGLE_GEOCODE_API_KEY` environment variable, but that is out of date and is not read.
+Without a valid key the app still works; it just doesn't show an address. A comment in `PhotoViewerForm.Location.cs` mentions a `GOOGLE_GEOCODE_API_KEY` environment variable, but that is out of date and is not read.
 
 ## How the imaging works
 
@@ -69,9 +86,9 @@ State linking them:
 Key methods:
 
 - `updatePictureBoxImage()` re-renders the view. After changing any of the state above, call it, then `pictureBox.Refresh()`. Pass `fastPreview: true` only from continuous input (dragging, wheel): it draws quickly at low quality, and `fullQualityTimer` redraws at full quality 200 ms after movement stops. Saving must always use full quality.
-- `GetOverlayRectangleOnFullImage()` maps the crop frame to `fullImage`. Both saving and the quality warning use it.
-- `maxZoomFactor(fill, ...)` returns the fill (`true`) or fit (`false`) zoom.
-- `GetFixedResolutionRect()` holds the High/Low output sizes. "Original" saves the crop at its native size.
+- `ImageGeometry.GetOverlayRectangleOnFullImage()` maps the crop frame to `fullImage`. Both saving and the quality warning use it.
+- `ImageGeometry.maxZoomFactor(fill, ...)` returns the fill (`true`) or fit (`false`) zoom.
+- `ImageGeometry.GetFixedResolutionRect()` holds the High/Low output sizes. "Original" saves the crop at its native size.
 
 A red crop frame means the crop has fewer pixels than the output, so saving would upscale it.
 
@@ -80,7 +97,7 @@ A red crop frame means the crop has fewer pixels than the output, so saving woul
 ## Other behavior
 
 - **HEIC:** Magick.NET is used only when the extension is `.heic`/`.heif` **and** the data is HEIF (`IsHeifData`), and it is told to decode only HEIC. Keep both limits: they stop disguised files reaching ImageMagick's other decoders. JPEG data named `.heic` (older versions saved these) opens through the normal GDI+ path.
-- **Saving:** output is always JPEG, named after the source photo (`photo.heic` becomes `photo.jpg`). `WriteToNewJpegFile` **must never overwrite an existing file**, since it could be an original; it adds ` (1)`, ` (2)` and so on instead. File > Save as is the one exception: it replaces a file only after the user confirms in the dialog. It encodes the photo *before* showing the dialog, because a Google Photos download can replace the open photo meanwhile.
+- **Saving:** output is always JPEG, named after the source photo (`photo.heic` becomes `photo.jpg`). `JpegFile.WriteToNewJpegFile` **must never overwrite an existing file**, since it could be an original; it adds ` (1)`, ` (2)` and so on instead. File > Save as is the one exception: it replaces a file only after the user confirms in the dialog. It encodes the photo *before* showing the dialog, because a Google Photos download can replace the open photo meanwhile.
 - **Metadata:** `originalPropertyItems` is copied to the saved JPEG, along with editor tags 42043 (software) and 42040 (Windows user name). Orientation is applied to the pixels, so it must not be carried over with its old value. `PropertyItem` has no public constructor, hence `FormatterServices.GetUninitializedObject`.
 - **Location:** GPS coordinates are sent to Google's Geocoding API to get an address. If a photo has no GPS data, a text box accepts `lat,lon`, which is written to the EXIF data on save.
 - **Google Photos:** while File > Google Photos is ticked, `GooglePhotosWatcher` watches the Windows Downloads folder and passes new photos to `OpenFile`. It accepts only files whose `Zone.Identifier` stream (written by the browser) names Google Photos' exact hosts; keep that check strict so other downloads never open. The tag can arrive after the file, hence the short polling. Google's Photos APIs were rejected because they strip GPS data.
@@ -91,11 +108,11 @@ A red crop frame means the crop has fewer pixels than the output, so saving woul
 
 - **`OpenFile` contains two near-identical copies of the load logic**, one for HEIC/HEIF and one for everything else. Apply load changes to both, or extract a shared method first.
 - **The `fullImage` canvas is built in five places**: twice in `OpenFile`, plus `ResetRotation`, `RotateClockwise` and `PictureBox_MouseUp`. Keep the size formula the same in all of them, and keep `Format32bppPArgb`: fast previews are many times slower in other formats.
-- **Adding an aspect ratio** means updating `AspectOptions`, `GetFixedResolutionRect` and the grid dimensions in `PictureBox_Paint`.
+- **Adding an aspect ratio** means updating `AspectOptions`, `ImageGeometry.GetFixedResolutionRect` and the grid dimensions in `PictureBox_Paint`.
 - **Changing the ratio or save resolution** in code: call `SetAspect` or `SetSaveResolution`, never set the fields directly, so the menu ticks and crop frame stay in step.
 - **Memory:** the app runs as a 32-bit process (`Prefer32Bit` default) and one canvas can take up to 1 GB. Rotating briefly holds two. Dispose replaced bitmaps and avoid extra full-size copies.
 - **Empty `catch { }` blocks are common**, so failures can be silent. When something does nothing, check for a swallowed exception first. Report errors in new code with `UpdateStatus`.
-- `ZoomImage` returns `null` when the source is empty or the aspect ratios differ (a coarse integer comparison).
+- `ImageGeometry.ZoomImage` returns `null` when the source is empty or the aspect ratios differ (a coarse integer comparison).
 
 ## Known issues
 
@@ -109,7 +126,7 @@ Existing behavior, found by reading the code. Don't rely on it, and don't change
 
 - Keep to C# 7.3, the default for .NET Framework 4.7.2: no nullable reference types, `using` declarations or switch expressions.
 - Stay on .NET Framework and `packages.config` unless asked to migrate.
-- `Program.cs` is UTF-8 with BOM and CRLF in the working tree; preserve that to avoid whole-file diffs.
+- The `.cs` files (except `apiKey.cs`) are UTF-8 with BOM and CRLF in the working tree; preserve that to avoid whole-file diffs.
 - Keep changes focused; don't reformat unrelated code.
 - Commit messages are short and imperative, e.g. `Add rotate clockwise`.
 - Upgrading a package means updating `packages.config` and the versioned paths in `PhotoOrganizer.csproj`. Magick.NET gets frequent security fixes; `NU190x` build warnings mean an upgrade is due.
