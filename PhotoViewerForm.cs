@@ -18,7 +18,7 @@ namespace PhotoFileViewer
         private Label photoInfo;
         private bool isRunning = true;
 
-        // Added controls for storage folder selection
+        // Storage folder, shown at the bottom and changed with File > Folder...
         private TextBox storageFolderTextBox;
         private string storageFolderPath;
 
@@ -30,9 +30,9 @@ namespace PhotoFileViewer
         private bool menuOpen = false;
         // Change with SetAspect so the menu, crop frame and settings stay in step
         private string aspectRatio = "16:9";
-        // Rotation slider (degrees) -20..20, default0
+        // Fine rotation in degrees, set by right-dragging
         private double rotationAngle = 0.0;
-        // Show grid while user is dragging rotation slider
+        // Whether View > Grid is ticked
         private bool showRotationGrid = false;
 
         // Keep track of currently opened file path
@@ -50,7 +50,7 @@ namespace PhotoFileViewer
         // Center point in fullImage to clip around (in source image coordinates)
         private Point fullImageClipCenter;
 
-        // Zoom factor increases/decreases by0.1 each time zoom is pressed
+        // fullImage pixels per screen pixel, so larger means zoomed out
         private double zoomFactor = 1.0;
         // Save resolution option; change with SetSaveResolution
         private string saveResolution = "High";
@@ -179,12 +179,10 @@ namespace PhotoFileViewer
             }
         }
 
-        // Add Win32 API helper methods inside PhotoViewerForm class
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-        private const int SW_SHOW =5;
         private const int SW_RESTORE =9;
 
         // Call this method to bring the form to front

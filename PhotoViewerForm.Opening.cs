@@ -1,10 +1,8 @@
 ﻿using ImageMagick;
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace PhotoFileViewer
@@ -52,196 +50,20 @@ namespace PhotoFileViewer
 
                 // Read file into memory then create image from memory to avoid locking the file
                 byte[] bytes = File.ReadAllBytes(filePath);
-                // Support HEIC/HEIF via ImageMagick: convert to JPEG in-memory so System.Drawing can read EXIF
-                bool usedMagick = false;
-                // Files that only have the extension (e.g. JPEG data named .heic) use the normal path below
+                // Files that only have the extension (e.g. JPEG data named .heic) are opened like any other photo
                 if ((ext == ".heic" || ext == ".heif") && IsHeifData(bytes))
                 {
                     try
                     {
+                        // Convert to JPEG in memory, which keeps the metadata, so System.Drawing can read it
                         using (var mag = new MagickImage(bytes, new MagickReadSettings { Format = MagickFormat.Heic }))
+                        using (var ms = new MemoryStream())
                         {
-                            // preserve profiles by writing as JPEG
-                            using (var ms2 = new MemoryStream())
+                            mag.Write(ms, MagickFormat.Jpeg);
+                            ms.Position = 0;
+                            using (var img = Image.FromStream(ms))
                             {
-                                mag.Write(ms2, MagickFormat.Jpeg);
-                                ms2.Position =0;
-                                using (var img = Image.FromStream(ms2))
-                                {
-                                    usedMagick = true;
-                                    // existing logic continues here
-                                    if (fullImage != null)
-                                    {
-                                        var old = fullImage;
-                                        fullImage = null;
-                                        old.Dispose();
-                                    }
-
-                                    if (originalImage != null)
-                                    {
-                                        var old = originalImage;
-                                        originalImage = null;
-                                        old.Dispose();
-                                    }
-
-                                    originalImage = new Bitmap(img);
-
-                                    // Capture metadata (PropertyItems) from the original image, if any
-                                    try
-                                    {
-                                        var ids = img.PropertyIdList;
-                                        if (ids != null && ids.Length >0)
-                                        {
-                                            originalPropertyItems = new PropertyItem[ids.Length];
-                                            for (int i = 0; i < ids.Length; i++)
-                                            {
-                                                try
-                                                {
-                                                    if (img.GetPropertyItem(ids[i]).Id == EXIFOrientationID)
-                                                    {
-                                                        // Handle EXIF Orientation tag to rotate the image to correct orientation
-                                                        if (img.GetPropertyItem(ids[i]).Value.Length >= 2)
-                                                        {
-                                                            ushort orientation = BitConverter.ToUInt16(img.GetPropertyItem(ids[i]).Value, 0);
-                                                            if (orientation == 3)
-                                                                originalImage.RotateFlip(RotateFlipType.Rotate180FlipNone);
-                                                            else if (orientation == 6)
-                                                                originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
-                                                            else if (orientation == 8)
-                                                                originalImage.RotateFlip(RotateFlipType.Rotate270FlipNone);
-                                                        }
-                                                        // Don't set orientation metadata on the saved image since we already applied it;
-                                                        // set to 1 (Horizontal)
-                                                    }
-                                                    else
-                                                    {
-                                                        originalPropertyItems[i] = img.GetPropertyItem(ids[i]);
-                                                    }
-                                                }
-                                                catch { originalPropertyItems[i] = null; }
-                                            }
-                                        }
-                                        else
-                                        {
-                                            originalPropertyItems = null;
-                                        }
-                                    }
-                                    catch
-                                    {
-                                        originalPropertyItems = null;
-                                    }
-
-                                    // Determine if GPS location EXIF data exists
-                                    try
-                                    {
-                                        gpsLocationAvailable = false;
-                                        if (originalPropertyItems != null && originalPropertyItems.Length >0)
-                                        {
-                                            // Check for GPS tags:0x0001..0x0004 (refs and coords) or presence of0x0002/0x0004
-                                            foreach (var pi in originalPropertyItems)
-                                            {
-                                                if (pi == null) continue;
-                                                if (pi.Id ==0x0001 || pi.Id ==0x0002 || pi.Id ==0x0003 || pi.Id ==0x0004)
-                                                {
-                                                    gpsLocationAvailable = true;
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                        else
-                                        {
-                                            gpsLocationAvailable = false;
-                                        }
-                                    }
-                                    catch { gpsLocationAvailable = false; }
-
-                                    // Create a new fullImage twice as large in each dimension, filled with black,
-                                    // and draw the original image centered inside it.
-                                    int max = Math.Max(originalImage.Width, originalImage.Height);
-                                    int fullW = Math.Min(16000, max * 3);
-                                    int fullH = Math.Min(16000, max * 3);
-                                    var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
-                                    using (var g = Graphics.FromImage(big))
-                                    {
-                                        g.Clear(Color.Black);
-                                        int offsetX = (fullW - originalImage.Width) / 2;
-                                        int offsetY = (fullH - originalImage.Height) / 2;
-                                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                                        g.DrawImage(originalImage, offsetX, offsetY, originalImage.Width, originalImage.Height);
-                                    }
-
-                                    fullImageClipCenter = new Point(fullW / 2, fullH / 2);
-
-                                    // Set fullImage to the constructed large bitmap and dispose the temporary original
-                                    fullImage = big;
-
-                                    // Set initial zoomFactor so that the original image fits within the overlay rectangle
-                                    if (originalImage.Width > originalImage.Height)
-                                    {
-                                        SetAspect("16:9");
-                                    }
-                                    else
-                                    {
-                                        SetAspect("4:5");
-                                    }
-                                    zoomFactor = ImageGeometry.maxZoomFactor(true, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
-
-                                    updatePictureBoxImage();
-
-                                    // Update photo info label with original image resolution and location if available
-                                    try
-                                    {
-                                        string info = string.Empty;
-                                        try { info = $"Original resolution: {originalImage.Width} x {originalImage.Height}"; } catch { info = string.Empty; }
-                                        try
-                                        {
-                                            // If GPS data not available, indicate that
-                                            if (!gpsLocationAvailable)
-                                            {
-                                                if (!string.IsNullOrEmpty(info)) info += " ";
-                                                info += "No location info";
-                                                try { locationInputTextBox.Visible = true; locationInputTextBox.Text = string.Empty; locationInputTextBox.Focus(); } catch { }
-                                            }
-                                            else
-                                            {
-                                                try { locationInputTextBox.Visible = false; } catch { }
-                                                // Attempt to resolve GPS coordinates to a human-readable address using Google Geocode API
-                                                try
-                                                {
-                                                    var addrTask = GetImageAddressAsync(originalPropertyItems);
-                                                    addrTask.Wait(2000); // wait up to2s for quick UI update; non-blocking fallback below
-                                                    string addr = addrTask.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? addrTask.Result : string.Empty;
-                                                    if (string.IsNullOrEmpty(addr))
-                                                    {
-                                                        // If geocoding did not complete quickly, continue asynchronously to update label when done
-                                                        addrTask.ContinueWith(t => {
-                                                            try
-                                                            {
-                                                                var a = t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? t.Result : string.Empty;
-                                                                if (!string.IsNullOrEmpty(a))
-                                                                {
-                                                                    if (this.IsHandleCreated)
-                                                                    this.BeginInvoke(new Action(() => { try { photoInfo.Text = info + (string.IsNullOrEmpty(info) ? "" : " ") + "Location: " + a; } catch { } }));
-                                                                }
-                                                            }
-                                                            catch { }
-                                                        }, TaskScheduler.Default);
-                                                    }
-
-                                                    if (!string.IsNullOrEmpty(addr))
-                                                    {
-                                                        if (!string.IsNullOrEmpty(info)) info += " ";
-                                                        info += "Location: " + addr;
-                                                    }
-                                                }
-                                                catch { }
-                                            }
-                                        }
-                                        catch { }
-                                        photoInfo.Text = info;
-                                    }
-                                    catch { photoInfo.Text = string.Empty; }
-                                }
+                                LoadPhoto(img);
                             }
                         }
                     }
@@ -251,185 +73,12 @@ namespace PhotoFileViewer
                         return;
                     }
                 }
-                if (!usedMagick)
+                else
                 {
                     using (var ms = new MemoryStream(bytes))
+                    using (var img = Image.FromStream(ms))
                     {
-                        using (var img = Image.FromStream(ms))
-                        {
-
-                            if (fullImage != null)
-                            {
-                                var old = fullImage;
-                                fullImage = null;
-                                old.Dispose();
-                            }
-
-                            if (originalImage != null)
-                            {
-                                var old = originalImage;
-                                originalImage = null;
-                                old.Dispose();
-                            }
-
-                            originalImage = new Bitmap(img);
-
-                            // Capture metadata (PropertyItems) from the original image, if any
-                            try
-                            {
-                                var ids = img.PropertyIdList;
-                                if (ids != null && ids.Length >0)
-                                {
-                                    originalPropertyItems = new PropertyItem[ids.Length];
-                                    for (int i = 0; i < ids.Length; i++)
-                                    {
-                                        try
-                                        {
-                                            if (img.GetPropertyItem(ids[i]).Id == EXIFOrientationID)
-                                            {
-                                                // Handle EXIF Orientation tag to rotate the image to correct orientation
-                                                if (img.GetPropertyItem(ids[i]).Value.Length >= 2)
-                                                {
-                                                    ushort orientation = BitConverter.ToUInt16(img.GetPropertyItem(ids[i]).Value, 0);
-                                                    if (orientation == 3)
-                                                        originalImage.RotateFlip(RotateFlipType.Rotate180FlipNone);
-                                                    else if (orientation == 6)
-                                                        originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
-                                                    else if (orientation == 8)
-                                                        originalImage.RotateFlip(RotateFlipType.Rotate270FlipNone);
-                                                }
-                                                // Don't set orientation metadata on the saved image since we already applied it;
-                                                // set to 1 (Horizontal)
-                                            }
-                                            else
-                                            {
-                                                originalPropertyItems[i] = img.GetPropertyItem(ids[i]);
-                                            }
-                                        }
-                                        catch { originalPropertyItems[i] = null; }
-                                    }
-                                }
-                                else
-                                {
-                                    originalPropertyItems = null;
-                                }
-                            }
-                            catch
-                            {
-                                originalPropertyItems = null;
-                            }
-
-                            // Determine if GPS location EXIF data exists
-                            try
-                            {
-                                gpsLocationAvailable = false;
-                                if (originalPropertyItems != null && originalPropertyItems.Length >0)
-                                {
-                                    // Check for GPS tags:0x0001..0x0004 (refs and coords) or presence of0x0002/0x0004
-                                    foreach (var pi in originalPropertyItems)
-                                    {
-                                        if (pi == null) continue;
-                                        if (pi.Id ==0x0001 || pi.Id ==0x0002 || pi.Id ==0x0003 || pi.Id ==0x0004)
-                                        {
-                                            gpsLocationAvailable = true;
-                                            break;
-                                        }
-                                    }
-                                }
-                                else
-                                {
-                                    gpsLocationAvailable = false;
-                                }
-                            }
-                            catch { gpsLocationAvailable = false; }
-
-                            // Create a new fullImage twice as large in each dimension, filled with black,
-                            // and draw the original image centered inside it.
-                            int max = Math.Max(originalImage.Width, originalImage.Height);
-                            int fullW = Math.Min(16000, max * 3);
-                            int fullH = Math.Min(16000, max * 3);
-                            var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
-                            using (var g = Graphics.FromImage(big))
-                            {
-                                g.Clear(Color.Black);
-                                int offsetX = (fullW - originalImage.Width) / 2;
-                                int offsetY = (fullH - originalImage.Height) / 2;
-                                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                                g.DrawImage(originalImage, offsetX, offsetY, originalImage.Width, originalImage.Height);
-                            }
-
-                            fullImageClipCenter = new Point(fullW / 2, fullH / 2);
-
-                            // Set fullImage to the constructed large bitmap and dispose the temporary original
-                            fullImage = big;
-
-                            // Set initial zoomFactor so that the original image fits within the overlay rectangle
-                            if (originalImage.Width > originalImage.Height)
-                            {
-                                SetAspect("16:9");
-                            }
-                            else
-                            {
-                                SetAspect("4:5");
-                            }
-                            zoomFactor = ImageGeometry.maxZoomFactor(true, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
-
-                            updatePictureBoxImage();
-
-                            // Update photo info label with original image resolution and location if available
-                            try
-                            {
-                                string info = string.Empty;
-                                try { info = $"Original resolution: {originalImage.Width} x {originalImage.Height}"; } catch { info = string.Empty; }
-                                try
-                                {
-                                    // If GPS data not available, indicate that
-                                    if (!gpsLocationAvailable)
-                                    {
-                                        if (!string.IsNullOrEmpty(info)) info += " ";
-                                        info += "No location info";
-                                        try { locationInputTextBox.Visible = true; locationInputTextBox.Text = string.Empty; locationInputTextBox.Focus(); } catch { }
-                                    }
-                                    else
-                                    {
-                                        try { locationInputTextBox.Visible = false; } catch { }
-                                        // Attempt to resolve GPS coordinates to a human-readable address using Google Geocode API
-                                        try
-                                        {
-                                            var addrTask = GetImageAddressAsync(originalPropertyItems);
-                                            addrTask.Wait(2000); // wait up to2s for quick UI update; non-blocking fallback below
-                                            string addr = addrTask.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? addrTask.Result : string.Empty;
-                                            if (string.IsNullOrEmpty(addr))
-                                            {
-                                                // If geocoding did not complete quickly, continue asynchronously to update label when done
-                                                addrTask.ContinueWith(t => {
-                                                    try
-                                                    {
-                                                        var a = t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? t.Result : string.Empty;
-                                                        if (!string.IsNullOrEmpty(a))
-                                                        {
-                                                            if (this.IsHandleCreated)
-                                                            this.BeginInvoke(new Action(() => { try { photoInfo.Text = info + (string.IsNullOrEmpty(info) ? "" : " ") + "Location: " + a; } catch { } }));
-                                                        }
-                                                    }
-                                                    catch { }
-                                                }, TaskScheduler.Default);
-                                            }
-
-                                            if (!string.IsNullOrEmpty(addr))
-                                            {
-                                                if (!string.IsNullOrEmpty(info)) info += " ";
-                                                info += "Location: " + addr;
-                                            }
-                                        }
-                                        catch { }
-                                    }
-                                }
-                                catch { }
-                                photoInfo.Text = info;
-                            }
-                            catch { photoInfo.Text = string.Empty; }
-                        }
+                        LoadPhoto(img);
                     }
                 }
 
@@ -456,6 +105,87 @@ namespace PhotoFileViewer
                 "Error",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
+            }
+        }
+
+        // Makes the decoded image the current photo: upright, framed to fill, with its details shown
+        private void LoadPhoto(Image img)
+        {
+            // Free the previous photo first; the canvas can take up to 1 GB
+            if (fullImage != null)
+            {
+                var old = fullImage;
+                fullImage = null;
+                old.Dispose();
+            }
+
+            if (originalImage != null)
+            {
+                var old = originalImage;
+                originalImage = null;
+                old.Dispose();
+            }
+
+            originalImage = new Bitmap(img);
+            ApplyMetadata(img);
+            gpsLocationAvailable = HasGpsTags(originalPropertyItems);
+
+            fullImage = ImageGeometry.CreateCanvas(originalImage);
+            fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
+
+            // Pick the ratio that suits the photo, then zoom so that it fills the crop frame
+            SetAspect(originalImage.Width > originalImage.Height ? "16:9" : "4:5");
+            zoomFactor = ImageGeometry.maxZoomFactor(true, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
+
+            updatePictureBoxImage();
+            ShowPhotoInfo();
+        }
+
+        // Keeps the photo's metadata for saving, and turns originalImage upright using its EXIF orientation
+        private void ApplyMetadata(Image img)
+        {
+            try
+            {
+                var ids = img.PropertyIdList;
+                if (ids != null && ids.Length >0)
+                {
+                    originalPropertyItems = new PropertyItem[ids.Length];
+                    for (int i = 0; i < ids.Length; i++)
+                    {
+                        try
+                        {
+                            if (img.GetPropertyItem(ids[i]).Id == EXIFOrientationID)
+                            {
+                                // Handle EXIF Orientation tag to rotate the image to correct orientation
+                                if (img.GetPropertyItem(ids[i]).Value.Length >= 2)
+                                {
+                                    ushort orientation = BitConverter.ToUInt16(img.GetPropertyItem(ids[i]).Value, 0);
+                                    if (orientation == 3)
+                                        originalImage.RotateFlip(RotateFlipType.Rotate180FlipNone);
+                                    else if (orientation == 6)
+                                        originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
+                                    else if (orientation == 8)
+                                        originalImage.RotateFlip(RotateFlipType.Rotate270FlipNone);
+                                }
+                                // Don't set orientation metadata on the saved image since we already applied it;
+                                // set to 1 (Horizontal)
+                            }
+                            else
+                            {
+                                originalPropertyItems[i] = img.GetPropertyItem(ids[i]);
+                            }
+                        }
+                        catch { originalPropertyItems[i] = null; }
+                    }
+                }
+                else
+                {
+                    originalPropertyItems = null;
+                }
+            }
+            catch
+            {
+                originalPropertyItems = null;
             }
         }
 

@@ -103,7 +103,7 @@ namespace PhotoFileViewer
 
             imagePanel.Controls.Add(pictureBox);
 
-            // Panel for storage folder selection (third row)
+            // Panel showing the storage folder (second row)
             Panel storageFolderPanel = new Panel
             {
                 BackColor = Color.WhiteSmoke,
@@ -114,7 +114,7 @@ namespace PhotoFileViewer
                 Dock = DockStyle.Fill
             };
 
-            // Use a TableLayoutPanel so the Browse button stays visible regardless of window width
+            // Label on the left, folder path filling the rest of the row
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,

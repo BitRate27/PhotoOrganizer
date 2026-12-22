@@ -35,13 +35,13 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 | `PhotoViewerForm.cs` | The main window: all its fields, constructor, status line, settings load/save, bring to front, Google Photos watcher on/off |
 | `PhotoViewerForm.Layout.cs` | `InitializeComponent()`: builds the window |
 | `PhotoViewerForm.Menu.cs` | Menu bar, `SetAspect`, `SetSaveResolution`, Open and Folder dialogs |
-| `PhotoViewerForm.Opening.cs` | `OpenFile`, including HEIC, EXIF orientation and metadata capture |
+| `PhotoViewerForm.Opening.cs` | `OpenFile` (including HEIC), `LoadPhoto`, EXIF orientation and metadata capture |
 | `PhotoViewerForm.Editing.cs` | Edit menu commands: rotate, flip, show all, fill, reset |
-| `PhotoViewerForm.View.cs` | `updatePictureBoxImage`, resize, and painting of the crop frame and grid |
+| `PhotoViewerForm.View.cs` | `updatePictureBoxImage`, `ReplaceCanvas`, resize, and painting of the crop frame and grid |
 | `PhotoViewerForm.Mouse.cs` | Wheel zoom, left-drag pan, right-drag level |
 | `PhotoViewerForm.Saving.cs` | Save, Save as, JPEG encoding with metadata |
-| `PhotoViewerForm.Location.cs` | GPS reading, address lookup, typed-in coordinates |
-| `ImageGeometry.cs` | Zoom, crop and output size calculations, `ZoomImage` |
+| `PhotoViewerForm.Location.cs` | Photo info line, GPS reading, address lookup, typed-in coordinates |
+| `ImageGeometry.cs` | Zoom, crop and output size calculations, canvas drawing, `ZoomImage` |
 | `JpegFile.cs` | Writes saved photos, including the never-overwrite rule |
 | `SingleInstance.cs` | Named pipe that passes a photo to the running copy |
 | `UserSettings.cs` | Data class for `settings.json` |
@@ -67,7 +67,7 @@ The committed `apiKey.cs` contains only the placeholder `YOUR_KEY_HERE`. A devel
 git update-index --assume-unchanged apiKey.cs
 ```
 
-Without a valid key the app still works; it just doesn't show an address. A comment in `PhotoViewerForm.Location.cs` mentions a `GOOGLE_GEOCODE_API_KEY` environment variable, but that is out of date and is not read.
+Without a valid key the app still works; it just doesn't show an address.
 
 ## How the imaging works
 
@@ -106,8 +106,8 @@ A red crop frame means the crop has fewer pixels than the output, so saving woul
 
 ## Pitfalls when editing
 
-- **`OpenFile` contains two near-identical copies of the load logic**, one for HEIC/HEIF and one for everything else. Apply load changes to both, or extract a shared method first.
-- **The `fullImage` canvas is built in five places**: twice in `OpenFile`, plus `ResetRotation`, `RotateClockwise` and `PictureBox_MouseUp`. Keep the size formula the same in all of them, and keep `Format32bppPArgb`: fast previews are many times slower in other formats.
+- **Loading a photo:** `OpenFile` decodes the file, with a separate path for HEIC, and both paths call `LoadPhoto`. Put changes to loading in `LoadPhoto` so they apply to every format.
+- **Building the canvas:** always use `ImageGeometry.CreateCanvas` or `CreateRotatedCanvas`, and swap it in with `ReplaceCanvas`. The two draw with different quality settings on purpose; merging them could change saved photos. Keep `Format32bppPArgb`: fast previews are many times slower in other formats.
 - **Adding an aspect ratio** means updating `AspectOptions`, `ImageGeometry.GetFixedResolutionRect` and the grid dimensions in `PictureBox_Paint`.
 - **Changing the ratio or save resolution** in code: call `SetAspect` or `SetSaveResolution`, never set the fields directly, so the menu ticks and crop frame stay in step.
 - **Memory:** the app runs as a 32-bit process (`Prefer32Bit` default) and one canvas can take up to 1 GB. Rotating briefly holds two. Dispose replaced bitmaps and avoid extra full-size copies.

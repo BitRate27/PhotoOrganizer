@@ -1,7 +1,5 @@
 ﻿using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.Windows.Forms;
 
 namespace PhotoFileViewer
@@ -236,26 +234,8 @@ namespace PhotoFileViewer
                 // Apply rotation
                 try
                 {
-                    // Reuse the same CPU rotate logic used elsewhere
                     rotationAngle = -angleDeg;
-                    int max = Math.Max(originalImage.Width, originalImage.Height);
-                    int fullW = Math.Min(16000, max * 3);
-                    int fullH = Math.Min(16000, max * 3);
-                    var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
-                    using (var g = Graphics.FromImage(big))
-                    {
-                        g.Clear(Color.Black);
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        g.CompositingQuality = CompositingQuality.HighQuality;
-                        g.TranslateTransform(fullW / 2f, fullH / 2f);
-                        g.RotateTransform((float)rotationAngle);
-                        g.TranslateTransform(-originalImage.Width / 2f, -originalImage.Height / 2f);
-                        g.DrawImage(originalImage, 0, 0, originalImage.Width, originalImage.Height);
-                        g.ResetTransform();
-                    }
-                    if (fullImage != null) { try { fullImage.Dispose(); } catch { } fullImage = null; }
-                    fullImage = big;
+                    ReplaceCanvas(ImageGeometry.CreateRotatedCanvas(originalImage, rotationAngle));
                     fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
                     updatePictureBoxImage();
                     pictureBox.Refresh();

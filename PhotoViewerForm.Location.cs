@@ -10,6 +10,74 @@ namespace PhotoFileViewer
     // Reads, looks up and sets where the photo was taken
     public partial class PhotoViewerForm
     {
+        // Shows the photo's resolution and location, or a box to type the location if the photo has none
+        private void ShowPhotoInfo()
+        {
+            try
+            {
+                string info = string.Empty;
+                try { info = $"Original resolution: {originalImage.Width} x {originalImage.Height}"; } catch { info = string.Empty; }
+                try
+                {
+                    // If GPS data not available, indicate that
+                    if (!gpsLocationAvailable)
+                    {
+                        if (!string.IsNullOrEmpty(info)) info += " ";
+                        info += "No location info";
+                        try { locationInputTextBox.Visible = true; locationInputTextBox.Text = string.Empty; locationInputTextBox.Focus(); } catch { }
+                    }
+                    else
+                    {
+                        try { locationInputTextBox.Visible = false; } catch { }
+                        // Attempt to resolve GPS coordinates to a human-readable address using Google Geocode API
+                        try
+                        {
+                            var addrTask = GetImageAddressAsync(originalPropertyItems);
+                            addrTask.Wait(2000); // wait up to2s for quick UI update; non-blocking fallback below
+                            string addr = addrTask.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? addrTask.Result : string.Empty;
+                            if (string.IsNullOrEmpty(addr))
+                            {
+                                // If geocoding did not complete quickly, continue asynchronously to update label when done
+                                addrTask.ContinueWith(t => {
+                                    try
+                                    {
+                                        var a = t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? t.Result : string.Empty;
+                                        if (!string.IsNullOrEmpty(a))
+                                        {
+                                            if (this.IsHandleCreated)
+                                            this.BeginInvoke(new Action(() => { try { photoInfo.Text = info + (string.IsNullOrEmpty(info) ? "" : " ") + "Location: " + a; } catch { } }));
+                                        }
+                                    }
+                                    catch { }
+                                }, TaskScheduler.Default);
+                            }
+
+                            if (!string.IsNullOrEmpty(addr))
+                            {
+                                if (!string.IsNullOrEmpty(info)) info += " ";
+                                info += "Location: " + addr;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+                photoInfo.Text = info;
+            }
+            catch { photoInfo.Text = string.Empty; }
+        }
+
+        private static bool HasGpsTags(PropertyItem[] items)
+        {
+            if (items == null) return false;
+            foreach (var pi in items)
+            {
+                // 0x0001..0x0004: latitude and longitude, and their N/S and E/W references
+                if (pi != null && pi.Id >= 0x0001 && pi.Id <= 0x0004) return true;
+            }
+            return false;
+        }
+
         // Try to read GPS/location from an array of PropertyItems (EXIF). Returns "lat,lon" or empty.
         private string GetImageLocation(PropertyItem[] items)
         {
@@ -75,7 +143,7 @@ namespace PhotoFileViewer
             }
         }
 
-        // Call Google Geocode API to resolve lat/lon to a formatted address. Uses environment variable GOOGLE_GEOCODE_API_KEY.
+        // Call Google Geocode API to resolve lat/lon to a formatted address. Returns empty if there is no key or no result.
         private async Task<string> GetImageAddressAsync(PropertyItem[] items)
         {
             try

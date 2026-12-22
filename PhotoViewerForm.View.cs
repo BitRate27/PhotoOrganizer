@@ -41,9 +41,15 @@ namespace PhotoFileViewer
                     Rectangle dstArea = new Rectangle(0, 0, pbw, pbh);
 
                     pictureBox.Image = ImageGeometry.ZoomImage(fullImage, srcArea, dstArea, fastPreview);
-                    //pictureBox.Image = ClipImage(fullImage, srcArea);
                 }
             }
+        }
+
+        // Switches to a new canvas and frees the previous one
+        private void ReplaceCanvas(Bitmap canvas)
+        {
+            if (fullImage != null) { try { fullImage.Dispose(); } catch { } }
+            fullImage = canvas;
         }
 
         private void PhotoViewerForm_Resize(object sender, EventArgs e)

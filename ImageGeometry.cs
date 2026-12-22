@@ -5,7 +5,7 @@ using System.Drawing.Imaging;
 
 namespace PhotoFileViewer
 {
-    // Zoom, crop and output size calculations, and image scaling
+    // Zoom, crop and output size calculations, canvas drawing and image scaling
     internal static class ImageGeometry
     {
         public static double maxZoomFactor(bool fill, int imageW, int imageH, int w, int h)
@@ -73,7 +73,6 @@ namespace PhotoFileViewer
             int x = (w - rectW) / 2;
             int y = (h - rectH) / 2;
 
-            // store overlay coordinates for future use
             return new Rectangle(x, y, rectW, rectH);
         }
 
@@ -141,31 +140,45 @@ namespace PhotoFileViewer
             return 16.0 / 9.0;
         }
 
-        // Clip the given image to the provided rectangle (inclusive). Returns a new Image (Bitmap).
-        public static Image ClipImage(Image source, Rectangle rect)
+        // Draws the photo in the center of a new canvas
+        public static Bitmap CreateCanvas(Image photo)
         {
-            if (source == null) throw new ArgumentNullException(nameof(source));
-
-            // Clamp rect to source bounds
-            Rectangle srcBounds = new Rectangle(0, 0, source.Width, source.Height);
-            Rectangle clip = Rectangle.Intersect(srcBounds, rect);
-
-            if (clip.IsEmpty || clip.Width <= 0 || clip.Height <= 0)
+            var canvas = CreateBlankCanvas(photo);
+            using (var g = Graphics.FromImage(canvas))
             {
-                return null;
+                g.Clear(Color.Black);
+                int offsetX = (canvas.Width - photo.Width) / 2;
+                int offsetY = (canvas.Height - photo.Height) / 2;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(photo, offsetX, offsetY, photo.Width, photo.Height);
             }
+            return canvas;
+        }
 
-            var bmp = new Bitmap(clip.Width, clip.Height);
-            using (Graphics g = Graphics.FromImage(bmp))
+        // As CreateCanvas, but turns the photo by an angle in degrees. The drawing settings differ, so even
+        // at 0 degrees the result is not guaranteed to match CreateCanvas exactly.
+        public static Bitmap CreateRotatedCanvas(Image photo, double angle)
+        {
+            var canvas = CreateBlankCanvas(photo);
+            using (var g = Graphics.FromImage(canvas))
             {
+                g.Clear(Color.Black);
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.CompositingQuality = CompositingQuality.HighQuality;
-                // Draw the requested region of the source into the new bitmap
-                g.DrawImage(source, new Rectangle(0, 0, clip.Width, clip.Height), clip, GraphicsUnit.Pixel);
+                g.TranslateTransform(canvas.Width / 2f, canvas.Height / 2f);
+                g.RotateTransform((float)angle);
+                g.TranslateTransform(-photo.Width / 2f, -photo.Height / 2f);
+                g.DrawImage(photo, 0, 0, photo.Width, photo.Height);
             }
+            return canvas;
+        }
 
-            return bmp;
+        // A square 3x the photo's longest side, which leaves room to pan and rotate
+        private static Bitmap CreateBlankCanvas(Image photo)
+        {
+            int size = Math.Min(16000, Math.Max(photo.Width, photo.Height) * 3);
+            return new Bitmap(size, size, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
         }
 
         // Zoom the image around the given center. Takes and area of the source (srcArea) and make returns a new image

@@ -1,7 +1,5 @@
 ﻿using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 
 namespace PhotoFileViewer
 {
@@ -15,25 +13,7 @@ namespace PhotoFileViewer
             {
                 if (originalImage == null) return;
                 rotationAngle = 0.0;
-                double angle = rotationAngle; // degrees
-                int max = Math.Max(originalImage.Width, originalImage.Height);
-                int fullW = Math.Min(16000, max * 3);
-                int fullH = Math.Min(16000, max * 3);
-                var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
-                using (var g = Graphics.FromImage(big))
-                {
-                    g.Clear(Color.Black);
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.CompositingQuality = CompositingQuality.HighQuality;
-                    g.TranslateTransform(fullW / 2f, fullH / 2f);
-                    g.RotateTransform((float)angle);
-                    g.TranslateTransform(-originalImage.Width / 2f, -originalImage.Height / 2f);
-                    g.DrawImage(originalImage, 0, 0, originalImage.Width, originalImage.Height);
-                    g.ResetTransform();
-                }
-                if (fullImage != null) { try { fullImage.Dispose(); } catch { } fullImage = null; }
-                fullImage = big;
+                ReplaceCanvas(ImageGeometry.CreateRotatedCanvas(originalImage, rotationAngle));
                 updatePictureBoxImage();
                 pictureBox.Refresh();
                 UpdateStatus($"Image rotated {rotationAngle:0.00}°");
@@ -57,22 +37,7 @@ namespace PhotoFileViewer
                 // Rotate the original image90° clockwise
                 originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
 
-                // Rebuild fullImage centered canvas
-                int max = Math.Max(originalImage.Width, originalImage.Height);
-                int fullW = Math.Min(16000, max *3);
-                int fullH = Math.Min(16000, max *3);
-                var big = new Bitmap(fullW, fullH, PixelFormat.Format32bppPArgb); // fastest format for GDI+ to draw
-                using (var g = Graphics.FromImage(big))
-                {
-                    g.Clear(Color.Black);
-                    int offsetX = (fullW - originalImage.Width) /2;
-                    int offsetY = (fullH - originalImage.Height) /2;
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.DrawImage(originalImage, offsetX, offsetY, originalImage.Width, originalImage.Height);
-                }
-
-                if (fullImage != null) { try { fullImage.Dispose(); } catch { } fullImage = null; }
-                fullImage = big;
+                ReplaceCanvas(ImageGeometry.CreateCanvas(originalImage));
                 fullImageClipCenter = new Point(fullImage.Width /2, fullImage.Height /2);
 
                 updatePictureBoxImage();
