@@ -34,7 +34,9 @@ namespace PhotoFileViewer
                 item.DropDownItems.Add(decrease, null, (s, e) => ChangeEnhancement(kind, -EnhancementStep));
                 item.Click += (s, e) =>
                 {
-                    menu.HideDropDown(); // an item with a submenu doesn't close the menu by itself
+                    // An item with a submenu doesn't close the menu by itself. Unlike HideDropDown, this also
+                    // leaves menu mode, so that the arrow keys reach the window.
+                    menu.DropDown.Close(ToolStripDropDownCloseReason.ItemClicked);
                     ToggleEnhancementMode(kind);
                 };
                 enhancementMenus[kind] = item;
@@ -186,12 +188,10 @@ namespace PhotoFileViewer
             }
         }
 
-        // For a newly opened photo, before its canvas is drawn
-        private void ClearEnhancements()
+        // For a newly opened photo. The values and mode carry over, but undo starts again: earlier steps were
+        // made on another photo.
+        private void ClearEnhancementHistory()
         {
-            enhancementKeyTimer.Stop();
-            pendingEnhancementSteps = 0;
-            enhancements = Enhancements.None;
             enhancementHistory.Clear();
             UpdateEnhanceMenu();
         }

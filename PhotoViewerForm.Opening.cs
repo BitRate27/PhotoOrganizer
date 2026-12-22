@@ -111,6 +111,8 @@ namespace PhotoFileViewer
         // Makes the decoded image the current photo: upright, framed to fill, with its details shown
         private void LoadPhoto(Image img)
         {
+            ApplyPendingEnhancementSteps(); // the values carry over to the new photo
+
             // Free the previous photo first; the canvas can take up to 1 GB
             if (fullImage != null)
             {
@@ -131,7 +133,7 @@ namespace PhotoFileViewer
             gpsLocationAvailable = HasGpsTags(originalPropertyItems);
 
             rotationAngle = 0.0;
-            ClearEnhancements();
+            ClearEnhancementHistory();
             ReplaceCanvas(ImageGeometry.CreateCanvas(originalImage, enhancements), isRotated: false);
             fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
 

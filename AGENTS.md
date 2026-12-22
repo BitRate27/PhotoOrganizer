@@ -85,7 +85,7 @@ State linking them:
 - `fullImageClipCenter`: the `fullImage` point at the center of the view.
 - `zoomFactor`: `fullImage` pixels per screen pixel, so **larger means zoomed out**.
 - `overlayRectangle`: the crop frame, in `pictureBox` coordinates.
-- `enhancements`: brightness, contrast, saturation, warmth and tint, applied only while the photo is drawn onto `fullImage`. `originalImage` keeps its own colors. Change them through `SetEnhancements`; opening a photo clears them.
+- `enhancements`: brightness, contrast, saturation, warmth and tint, applied only while the photo is drawn onto `fullImage`. `originalImage` keeps its own colors. Change them through `SetEnhancements`. Opening a photo keeps the values and draws the new photo with them, but clears the undo history. They aren't saved in the settings.
 - `enhancementMode`: the enhancement that the Up and Down arrows change, or null. Clicking an Enhance item toggles it, and only one is on at a time. It stays on when another photo is opened and isn't saved in the settings. `ProcessCmdKey` collects key presses and a timer applies them, so a slow redraw doesn't build up a backlog.
 - `rotationAngle`: the fine rotation drawn into `fullImage`. Justify relies on it, so anything that rebuilds or flips the canvas must keep it correct.
 
@@ -146,7 +146,7 @@ Use **copies** of photos and a separate storage folder.
 
 1. Open a landscape JPEG, a portrait phone JPEG and a HEIC file; each should appear upright and fill the frame.
 2. Pan, zoom, right-drag to level, then use each item in the Edit menu. For Justify, drag one edge into the frame (it should snap to the frame), then two (it should only show a message).
-3. Use each item in the Enhance menu, then undo and reset. Click an item itself to turn on its mode and use the Up and Down arrows; its check mark should move when you click another item. Crop, zoom and leveling should not move, and the saved photo should match the screen.
+3. Use each item in the Enhance menu, then undo and reset. Click an item itself to turn on its mode and use the Up and Down arrows; its check mark should move when you click another item. Open another photo: the values and mode should carry over. Crop, zoom and leveling should not move, and the saved photo should match the screen.
 4. Change the ratio, save resolution and grid in the View menu, and resize the window.
 5. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again and try each answer: Overwrite replaces the file, Save a copy adds a numbered one, and Cancel changes nothing. Saving into the photo's own folder should warn that it is the original. Try Save as with a new name and an existing one.
 6. With the app open, then minimized, download a photo from Google Photos; it should open by itself. Other downloads should not.
