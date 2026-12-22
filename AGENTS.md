@@ -85,8 +85,8 @@ State linking them:
 - `fullImageClipCenter`: the `fullImage` point at the center of the view.
 - `zoomFactor`: `fullImage` pixels per screen pixel, so **larger means zoomed out**.
 - `overlayRectangle`: the crop frame, in `pictureBox` coordinates.
-- `enhancements`: brightness, contrast, saturation, warmth and tint, applied only while the photo is drawn onto `fullImage`. `originalImage` keeps its own colors. Change them through `SetEnhancements`. Opening a photo keeps the values and draws the new photo with them, but clears the undo history. They aren't saved in the settings.
-- `enhancementMode`: the enhancement that the Up and Down arrows change, or null. Clicking an Enhance item toggles it, and only one is on at a time. It stays on when another photo is opened and isn't saved in the settings. `ProcessCmdKey` collects key presses and a timer applies them, so a slow redraw doesn't build up a backlog.
+- `enhancements`: brightness, contrast, saturation, warmth and tint, applied only while the photo is drawn onto `fullImage`. `originalImage` keeps its own colors. Change them through `SetEnhancements`. Opening a photo keeps the values and draws the new photo with them, but clears the undo history.
+- `enhancementMode`: the enhancement that the Up and Down arrows change, or null. Clicking an Enhance item toggles it, and only one is on at a time. It stays on when another photo is opened. `ProcessCmdKey` collects key presses and a timer applies them, so a slow redraw doesn't build up a backlog.
 - `rotationAngle`: the fine rotation drawn into `fullImage`. Justify relies on it, so anything that rebuilds or flips the canvas must keep it correct.
 
 Key methods:
@@ -109,7 +109,7 @@ A red crop frame means the crop has fewer pixels than the output, so saving woul
 - **Metadata:** `originalPropertyItems` is copied to the saved JPEG, along with editor tags 42043 (software) and 42040 (Windows user name). Orientation is applied to the pixels, so it must not be carried over with its old value. `PropertyItem` has no public constructor, hence `FormatterServices.GetUninitializedObject`.
 - **Location:** GPS coordinates are sent to Google's Geocoding API to get an address. If a photo has no GPS data, a text box accepts `lat,lon`, which is written to the EXIF data on save.
 - **Google Photos:** while File > Google Photos is ticked, `GooglePhotosWatcher` watches the Windows Downloads folder and passes new photos to `OpenFile`. It accepts only files whose `Zone.Identifier` stream (written by the browser) names Google Photos' exact hosts; keep that check strict so other downloads never open. The tag can arrive after the file, hence the short polling. Google's Photos APIs were rejected because they strip GPS data.
-- **Settings:** stored in `%APPDATA%\PhotoOrganizer\settings.json` (`UserSettings` class). Load and save errors are ignored.
+- **Settings:** stored in `%APPDATA%\PhotoOrganizer\settings.json` (`UserSettings` class). They hold the storage folder, ratio, save resolution, window size, Google Photos toggle, and the enhancement values and mode, all restored at startup. Load and save errors are ignored. `SaveUserSettings` does nothing while settings are loading. An opened photo still picks its own ratio.
 - **Single instance:** a `Global\PhotoFileViewerMutex` mutex plus the `PhotoFileViewerPipe` named pipe. The pipe listener runs on a background thread, so UI work must be marshalled with `Invoke`/`BeginInvoke`, as `OpenFile` and `UpdateStatus` do.
 
 ## Pitfalls when editing

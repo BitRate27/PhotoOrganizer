@@ -64,6 +64,7 @@ namespace PhotoFileViewer
             ApplyPendingEnhancementSteps();
             enhancementMode = enhancementMode == kind ? (Enhancement?)null : kind;
             UpdateEnhanceMenu();
+            SaveUserSettings();
             UpdateStatus(enhancementMode == null
                 ? $"{kind} mode off"
                 : $"{kind} mode ({FormatEnhancement(enhancements[kind])}): press the Up or Down arrow to change it");
@@ -166,18 +167,23 @@ namespace PhotoFileViewer
         }
 
         // Redraws the photo with new enhancements, keeping its position, zoom and rotation.
-        // Returns false, with the old enhancements still in place, if that fails.
+        // Returns false, with the old enhancements still in place, if that fails. Without a photo, only the
+        // values change: they can be restored from the settings before a photo is opened.
         private bool SetEnhancements(Enhancements value)
         {
             var previous = enhancements;
             try
             {
                 enhancements = value;
-                // Draws over the existing canvas, because a second one might not fit in memory
-                if (canvasIsRotated) ImageGeometry.DrawRotatedPhoto(fullImage, originalImage, rotationAngle, enhancements);
-                else ImageGeometry.DrawPhoto(fullImage, originalImage, enhancements);
-                updatePictureBoxImage();
-                pictureBox.Refresh();
+                if (originalImage != null && fullImage != null)
+                {
+                    // Draws over the existing canvas, because a second one might not fit in memory
+                    if (canvasIsRotated) ImageGeometry.DrawRotatedPhoto(fullImage, originalImage, rotationAngle, enhancements);
+                    else ImageGeometry.DrawPhoto(fullImage, originalImage, enhancements);
+                    updatePictureBoxImage();
+                    pictureBox.Refresh();
+                }
+                SaveUserSettings();
                 return true;
             }
             catch (Exception ex)
@@ -186,6 +192,20 @@ namespace PhotoFileViewer
                 UpdateStatus($"Error enhancing image: {ex.Message}");
                 return false;
             }
+        }
+
+        // Restores the values and mode at startup, before any photo is open
+        private void RestoreEnhancements(UserSettings settings)
+        {
+            foreach (var kind in enhancementMenus.Keys)
+            {
+                if (settings.Enhancements != null && settings.Enhancements.TryGetValue(kind.ToString(), out int value))
+                {
+                    enhancements = enhancements.With(kind, value);
+                }
+                if (kind.ToString() == settings.EnhancementMode) enhancementMode = kind;
+            }
+            UpdateEnhanceMenu();
         }
 
         // For a newly opened photo. The values and mode carry over, but undo starts again: earlier steps were

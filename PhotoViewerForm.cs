@@ -3,6 +3,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -57,6 +58,8 @@ namespace PhotoFileViewer
         private double zoomFactor = 1.0;
         // Save resolution option; change with SetSaveResolution
         private string saveResolution = "High";
+        // True while settings are restored, so that a half-restored state is never saved over them
+        private bool isLoadingSettings = false;
         // Settings file path for persisting user preferences (JSON)
         private readonly string settingsFilePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PhotoOrganizer", "settings.json");
 
@@ -110,6 +113,7 @@ namespace PhotoFileViewer
 
         private void LoadUserSettings()
         {
+            isLoadingSettings = true;
             try
             {
                 if (!File.Exists(settingsFilePath)) return;
@@ -135,14 +139,20 @@ namespace PhotoFileViewer
                 }
 
                 googlePhotosMenuItem.Checked = settings.OpenGooglePhotosDownloads;
+                RestoreEnhancements(settings);
             }
             catch
             {
+            }
+            finally
+            {
+                isLoadingSettings = false;
             }
         }
 
         private void SaveUserSettings()
         {
+            if (isLoadingSettings) return;
             try
             {
                 var dir = Path.GetDirectoryName(settingsFilePath);
@@ -154,7 +164,9 @@ namespace PhotoFileViewer
                     SaveResolution = saveResolution ?? "High",
                     FormWidth = this.Size.Width,
                     FormHeight = this.Size.Height,
-                    OpenGooglePhotosDownloads = googlePhotosMenuItem.Checked
+                    OpenGooglePhotosDownloads = googlePhotosMenuItem.Checked,
+                    Enhancements = enhancementMenus.Keys.ToDictionary(kind => kind.ToString(), kind => enhancements[kind]),
+                    EnhancementMode = enhancementMode?.ToString()
                 };
                 var json = JsonConvert.SerializeObject(settings, Formatting.Indented);
                 File.WriteAllText(settingsFilePath, json);
