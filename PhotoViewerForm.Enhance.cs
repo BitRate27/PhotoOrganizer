@@ -17,6 +17,13 @@ namespace PhotoFileViewer
         private ToolStripMenuItem undoEnhancementItem;
         private ToolStripMenuItem resetEnhancementsItem;
 
+        // The enhancement that the Up and Down arrows change, or null. Change with ToggleEnhancementMode.
+        private Enhancement? enhancementMode;
+        // Arrow presses not applied yet. The timer only fires once no more keys are waiting, so presses made
+        // during a slow redraw are applied together instead of redrawing for each one.
+        private int pendingEnhancementSteps = 0;
+        private readonly System.Windows.Forms.Timer enhancementKeyTimer = new System.Windows.Forms.Timer { Interval = 1 };
+
         private ToolStripMenuItem BuildEnhanceMenu()
         {
             var menu = new ToolStripMenuItem("E&nhance");
@@ -25,6 +32,11 @@ namespace PhotoFileViewer
                 var item = new ToolStripMenuItem();
                 item.DropDownItems.Add(increase, null, (s, e) => ChangeEnhancement(kind, EnhancementStep));
                 item.DropDownItems.Add(decrease, null, (s, e) => ChangeEnhancement(kind, -EnhancementStep));
+                item.Click += (s, e) =>
+                {
+                    menu.HideDropDown(); // an item with a submenu doesn't close the menu by itself
+                    ToggleEnhancementMode(kind);
+                };
                 enhancementMenus[kind] = item;
                 menu.DropDownItems.Add(item);
             }
@@ -38,8 +50,48 @@ namespace PhotoFileViewer
             resetEnhancementsItem = new ToolStripMenuItem("&Reset enhancements", null, (s, e) => ResetEnhancements());
             menu.DropDownItems.AddRange(new ToolStripItem[] { new ToolStripSeparator(), undoEnhancementItem, resetEnhancementsItem });
 
+            enhancementKeyTimer.Tick += (s, e) => ApplyPendingEnhancementSteps();
+
             UpdateEnhanceMenu();
             return menu;
+        }
+
+        // Turns the mode on, replacing any other, or off if it is already on
+        private void ToggleEnhancementMode(Enhancement kind)
+        {
+            ApplyPendingEnhancementSteps();
+            enhancementMode = enhancementMode == kind ? (Enhancement?)null : kind;
+            UpdateEnhanceMenu();
+            UpdateStatus(enhancementMode == null
+                ? $"{kind} mode off"
+                : $"{kind} mode ({FormatEnhancement(enhancements[kind])}): press the Up or Down arrow to change it");
+        }
+
+        // Runs before the focused control sees the key, so the arrows also work while a text box has the focus
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (enhancementMode != null && !menuOpen && (keyData == Keys.Up || keyData == Keys.Down))
+            {
+                // While a key is held down, take one step per redraw so the change stops when the key is released
+                bool isRepeat = ((long)msg.LParam & 0x40000000) != 0;
+                if (!isRepeat || pendingEnhancementSteps == 0)
+                {
+                    pendingEnhancementSteps += keyData == Keys.Up ? 1 : -1;
+                    enhancementKeyTimer.Start();
+                }
+                return true;
+            }
+
+            ApplyPendingEnhancementSteps(); // before a shortcut such as Save or Undo
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void ApplyPendingEnhancementSteps()
+        {
+            enhancementKeyTimer.Stop();
+            int steps = pendingEnhancementSteps;
+            pendingEnhancementSteps = 0;
+            if (steps != 0 && enhancementMode != null) ChangeEnhancement(enhancementMode.Value, steps * EnhancementStep);
         }
 
         // Shows the current values in the menu, e.g. "Saturation (+10)"
@@ -49,6 +101,7 @@ namespace PhotoFileViewer
             {
                 int value = enhancements[entry.Key];
                 entry.Value.Text = "&" + entry.Key + (value == 0 ? "" : $" ({FormatEnhancement(value)})");
+                entry.Value.Checked = entry.Key == enhancementMode;
             }
             undoEnhancementItem.Enabled = enhancementHistory.Count > 0;
             resetEnhancementsItem.Enabled = !enhancements.IsNone;
@@ -136,6 +189,8 @@ namespace PhotoFileViewer
         // For a newly opened photo, before its canvas is drawn
         private void ClearEnhancements()
         {
+            enhancementKeyTimer.Stop();
+            pendingEnhancementSteps = 0;
             enhancements = Enhancements.None;
             enhancementHistory.Clear();
             UpdateEnhanceMenu();

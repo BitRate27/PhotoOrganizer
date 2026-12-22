@@ -8,6 +8,61 @@ namespace PhotoFileViewer
     // Draws the photo, crop frame and grid
     public partial class PhotoViewerForm
     {
+        // Fits the crop frame to the current ratio and window size
+        private void UpdateOverlayRectangle()
+        {
+            // Without a photo, Original falls back to 16:9
+            double ratio = aspectRatio == OriginalAspect && originalImage != null
+                ? originalImage.Width / (double)originalImage.Height
+                : ImageGeometry.ParseAspectRatio(aspectRatio);
+            overlayRectangle = ImageGeometry.computeOverlayRectangle(ratio, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
+        }
+
+        // The zoom at which the photo just fills the crop frame, or just fits inside it
+        private double GetZoomLimit(bool fill)
+        {
+            int frameW = overlayRectangle.Width > 0 ? overlayRectangle.Width : pictureBox.ClientSize.Width;
+            int frameH = overlayRectangle.Height > 0 ? overlayRectangle.Height : pictureBox.ClientSize.Height;
+            if (aspectRatio == OriginalAspect)
+            {
+                // The shapes match, so filling and fitting are the same. The longer side is the least affected by
+                // the rounding of the frame, and GetCropOnFullImage uses it too.
+                return originalImage.Width >= originalImage.Height
+                    ? originalImage.Width / (double)frameW
+                    : originalImage.Height / (double)frameH;
+            }
+            return ImageGeometry.maxZoomFactor(fill, originalImage.Width, originalImage.Height, frameW, frameH);
+        }
+
+        // The part of fullImage inside the crop frame, which is what gets saved
+        private Rectangle GetCropOnFullImage()
+        {
+            Rectangle crop = ImageGeometry.GetOverlayRectangleOnFullImage(overlayRectangle, fullImageClipCenter, zoomFactor);
+            if (aspectRatio != OriginalAspect || originalImage == null || fullImage == null) return crop;
+
+            // Use the photo's exact shape: the frame is rounded to screen pixels, which are several photo pixels each
+            Size photo = originalImage.Size;
+            if (photo.Width >= photo.Height) crop.Height = Math.Max(1, (int)Math.Round(crop.Width * (double)photo.Height / photo.Width));
+            else crop.Width = Math.Max(1, (int)Math.Round(crop.Height * (double)photo.Width / photo.Height));
+            crop.X = fullImageClipCenter.X - crop.Width / 2;
+            crop.Y = fullImageClipCenter.Y - crop.Height / 2;
+
+            // When the whole photo is framed, match where it was drawn; halving odd sizes can be a pixel off
+            if (crop.Size == photo && fullImageClipCenter == new Point(fullImage.Width / 2, fullImage.Height / 2))
+            {
+                crop.Location = new Point((fullImage.Width - photo.Width) / 2, (fullImage.Height - photo.Height) / 2);
+            }
+            return crop;
+        }
+
+        // The output size for the Low and High save resolutions
+        private Rectangle GetPresetSaveRect()
+        {
+            return aspectRatio == OriginalAspect && originalImage != null
+                ? ImageGeometry.GetResolutionRectForPhoto(originalImage.Size, saveResolution)
+                : ImageGeometry.GetFixedResolutionRect(aspectRatio, saveResolution);
+        }
+
         private void updatePictureBoxImage(bool fastPreview = false)
         {
             // Restart the countdown on every preview; a full-quality draw makes a pending one unnecessary
@@ -29,7 +84,7 @@ namespace PhotoFileViewer
                 {
                     // Re-adjust zoomFactor to account for new pictureBox size
                     // Compute zoomFactor so that the original image fits into the picture box
-                    double max = ImageGeometry.maxZoomFactor(false, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
+                    double max = GetZoomLimit(fill: false);
 
                     // Ensure a sensible zoomFactor
                     zoomFactor = Math.Min(zoomFactor, max);
@@ -56,13 +111,12 @@ namespace PhotoFileViewer
         private void PhotoViewerForm_Resize(object sender, EventArgs e)
         {
             // Recompute overlay rectangle using current aspect selection and new pictureBox size
-            overlayRectangle = ImageGeometry.computeOverlayRectangle(aspectRatio, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
+            UpdateOverlayRectangle();
 
             if (originalImage != null)
             {
                 // Compute zoomFactor limit based on new overlay size so we don't exceed source bounds
-                double max = ImageGeometry.maxZoomFactor(false, originalImage.Width, originalImage.Height, overlayRectangle.Width > 0 ? overlayRectangle.Width : pictureBox.ClientSize.Width,
-                overlayRectangle.Height > 0 ? overlayRectangle.Height : pictureBox.ClientSize.Height);
+                double max = GetZoomLimit(fill: false);
 
                 // Ensure a sensible zoomFactor
                 zoomFactor = Math.Min(zoomFactor, max);
@@ -101,13 +155,12 @@ namespace PhotoFileViewer
                 int rectW = overlayRectangle.Width;
                 int rectH = overlayRectangle.Height;
 
-                Rectangle srcRect = ImageGeometry.GetOverlayRectangleOnFullImage(overlayRectangle, fullImageClipCenter, zoomFactor);
+                Rectangle srcRect = GetCropOnFullImage();
 
                 bool diminishedQuality = false;
                 if (!string.Equals(saveResolution, "Original", StringComparison.OrdinalIgnoreCase))
                 {
-                    Rectangle dstRect = ImageGeometry.GetFixedResolutionRect(aspectRatio,
-                        saveResolution);
+                    Rectangle dstRect = GetPresetSaveRect();
 
                     // Show red border if the source rectangle is smaller than the destination rectangle
                     if (srcRect.Width < dstRect.Width || srcRect.Height < dstRect.Height)
@@ -138,6 +191,13 @@ namespace PhotoFileViewer
                     if (string.Equals(aspect, "4:5", StringComparison.OrdinalIgnoreCase)) { cols = 4; rows = 5; }
                     else if (string.Equals(aspect, "Square", StringComparison.OrdinalIgnoreCase)) { cols = 5; rows = 5; }
                     else if (string.Equals(aspect, "16:9", StringComparison.OrdinalIgnoreCase)) { cols = 16; rows = 9; }
+                    else if (aspect == OriginalAspect && rectW > 0 && rectH > 0)
+                    {
+                        // About square cells, with 6 along the shorter side
+                        double cell = Math.Min(rectW, rectH) / 6.0;
+                        cols = (int)Math.Round(rectW / cell);
+                        rows = (int)Math.Round(rectH / cell);
+                    }
 
                     if (cols > 0 && rows > 0 && rectW > 0 && rectH > 0)
                     {

@@ -137,7 +137,7 @@ namespace PhotoFileViewer
 
             // Pick the ratio that suits the photo, then zoom so that it fills the crop frame
             SetAspect(originalImage.Width > originalImage.Height ? "16:9" : "4:5");
-            zoomFactor = ImageGeometry.maxZoomFactor(true, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
+            zoomFactor = GetZoomLimit(fill: true);
 
             updatePictureBoxImage();
             ShowPhotoInfo();

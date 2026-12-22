@@ -13,14 +13,13 @@ namespace PhotoFileViewer
         // Renders the framed area as a JPEG, including metadata
         private MemoryStream EncodePhoto()
         {
-            Rectangle srcRect = ImageGeometry.GetOverlayRectangleOnFullImage(overlayRectangle, fullImageClipCenter, zoomFactor);
+            Rectangle srcRect = GetCropOnFullImage();
             Rectangle dstRect = new Rectangle(0, 0, srcRect.Width, srcRect.Height);
 
             // If user did not selected Original, save at a fixed resolution depending on aspect and resolution
             if (!string.Equals(saveResolution, "Original", StringComparison.OrdinalIgnoreCase))
             {
-                dstRect = ImageGeometry.GetFixedResolutionRect(aspectRatio,
-                    saveResolution);
+                dstRect = GetPresetSaveRect();
             }
 
             Image saveImage = ImageGeometry.ZoomImage(fullImage, srcRect, dstRect);

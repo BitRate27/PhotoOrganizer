@@ -48,11 +48,10 @@ namespace PhotoFileViewer
 
         }
 
-        public static Rectangle computeOverlayRectangle(string aspectRatio, int w, int h)
+        public static Rectangle computeOverlayRectangle(double ratio, int w, int h)
         {
             const int overlayPadding = 15;
 
-            double ratio = ParseAspectRatio(aspectRatio);
             if (ratio <= 0)
                 return Rectangle.Empty;
 
@@ -127,6 +126,17 @@ namespace PhotoFileViewer
             }
 
             return new Rectangle(0, 0, w, h);
+        }
+
+        // The High or Low output size for a photo's own shape: as large as fits the 16:9 preset, or its portrait version
+        public static Rectangle GetResolutionRectForPhoto(Size photo, string resolution)
+        {
+            bool landscape = photo.Width >= photo.Height;
+            Rectangle limit = GetFixedResolutionRect(landscape ? "16:9" : "9:16", resolution);
+            double scale = Math.Min(limit.Width / (double)photo.Width, limit.Height / (double)photo.Height);
+            return new Rectangle(0, 0,
+                Math.Max(1, (int)Math.Round(photo.Width * scale)),
+                Math.Max(1, (int)Math.Round(photo.Height * scale)));
         }
 
         public static double ParseAspectRatio(string s)
@@ -213,7 +223,10 @@ namespace PhotoFileViewer
             {
                 return null;
             }   
-            if ((dstArea.Width / dstArea.Height) != (srcArea.Width / srcArea.Height))
+            // Rounding to whole pixels can move the source width this far from an exact match
+            double dstRatio = dstArea.Width / (double)dstArea.Height;
+            bool matches = Math.Abs(srcArea.Width - srcArea.Height * dstRatio) <= Math.Max(1.0, dstRatio);
+            if (!matches && (dstArea.Width / dstArea.Height) != (srcArea.Width / srcArea.Height))
             {
                 // Aspect ratios do not match; cannot scale properly
                 return null;

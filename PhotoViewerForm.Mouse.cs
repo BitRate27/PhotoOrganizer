@@ -37,9 +37,7 @@ namespace PhotoFileViewer
 
                 if (e.Delta > 0)
                 {
-                    double max = ImageGeometry.maxZoomFactor(false, originalImage.Width, originalImage.Height,
-                    overlayRectangle.Width > 0 ? overlayRectangle.Width : pbW,
-                    overlayRectangle.Height > 0 ? overlayRectangle.Height : pbH);
+                    double max = GetZoomLimit(fill: false);
                     zoomFactor = Math.Min(max, zoomFactor * stepFactor);
                 }
                 else if (e.Delta < 0)

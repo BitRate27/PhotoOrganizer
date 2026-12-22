@@ -35,12 +35,20 @@ namespace PhotoFileViewer
                     return;
                 }
 
+                double shownShare = zoomFactor / GetZoomLimit(fill: false);
+
                 // Rotate the original image90° clockwise
                 originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
 
                 rotationAngle = 0.0;
                 ReplaceCanvas(ImageGeometry.CreateCanvas(originalImage, enhancements), isRotated: false);
                 fullImageClipCenter = new Point(fullImage.Width /2, fullImage.Height /2);
+                if (aspectRatio == OriginalAspect)
+                {
+                    // The frame turns with the photo; keep the same share of the photo in it
+                    UpdateOverlayRectangle();
+                    zoomFactor = shownShare * GetZoomLimit(fill: false);
+                }
 
                 updatePictureBoxImage();
                 pictureBox.Refresh();
@@ -90,7 +98,7 @@ namespace PhotoFileViewer
                     return;
                 }
 
-                zoomFactor = ImageGeometry.maxZoomFactor(false, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
+                zoomFactor = GetZoomLimit(fill: false);
                 if (fullImage != null)
                 {
                     fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
@@ -116,7 +124,7 @@ namespace PhotoFileViewer
                     return;
                 }
 
-                zoomFactor = ImageGeometry.maxZoomFactor(true, originalImage.Width, originalImage.Height, overlayRectangle.Width, overlayRectangle.Height);
+                zoomFactor = GetZoomLimit(fill: true);
                 if (fullImage != null)
                 {
                     fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
@@ -143,7 +151,7 @@ namespace PhotoFileViewer
                     return;
                 }
 
-                Rectangle crop = ImageGeometry.GetOverlayRectangleOnFullImage(overlayRectangle, fullImageClipCenter, zoomFactor);
+                Rectangle crop = GetCropOnFullImage();
                 // Ignore gaps too thin to see: Fill can leave them because of rounding
                 double tolerance = Math.Max(1.0, zoomFactor);
                 var edges = ImageGeometry.FindEdgesInCrop(originalImage.Size, rotationAngle, fullImage.Size, crop, tolerance);

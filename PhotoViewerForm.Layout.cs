@@ -185,7 +185,7 @@ namespace PhotoFileViewer
             this.FormClosed += (s, e) => googlePhotosWatcher?.Dispose();
 
             // Compute initial overlay rectangle now that controls and sizes are set
-            overlayRectangle = ImageGeometry.computeOverlayRectangle(aspectRatio, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
+            UpdateOverlayRectangle();
             // Ensure the image is rendered with the initial overlay
             updatePictureBoxImage();
             pictureBox.Refresh();

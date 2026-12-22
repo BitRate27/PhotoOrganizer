@@ -45,7 +45,7 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 | `JpegFile.cs` | Names and writes saved photos |
 | `FileExistsDialog.cs` | Asks whether to overwrite or save a copy |
 | `SingleInstance.cs` | Named pipe that passes a photo to the running copy |
-| `PhotoViewerForm.Enhance.cs` | Enhance menu, undo and reset |
+| `PhotoViewerForm.Enhance.cs` | Enhance menu, arrow-key modes, undo and reset |
 | `Enhancements.cs` | Enhancement values and the color matrix that applies them |
 | `UserSettings.cs` | Data class for `settings.json` |
 | `GooglePhotosWatcher.cs` | Detects photos downloaded from Google Photos (see below) |
@@ -86,15 +86,17 @@ State linking them:
 - `zoomFactor`: `fullImage` pixels per screen pixel, so **larger means zoomed out**.
 - `overlayRectangle`: the crop frame, in `pictureBox` coordinates.
 - `enhancements`: brightness, contrast, saturation, warmth and tint, applied only while the photo is drawn onto `fullImage`. `originalImage` keeps its own colors. Change them through `SetEnhancements`; opening a photo clears them.
+- `enhancementMode`: the enhancement that the Up and Down arrows change, or null. Clicking an Enhance item toggles it, and only one is on at a time. It stays on when another photo is opened and isn't saved in the settings. `ProcessCmdKey` collects key presses and a timer applies them, so a slow redraw doesn't build up a backlog.
 - `rotationAngle`: the fine rotation drawn into `fullImage`. Justify relies on it, so anything that rebuilds or flips the canvas must keep it correct.
 
 Key methods:
 
 - `updatePictureBoxImage()` re-renders the view. After changing any of the state above, call it, then `pictureBox.Refresh()`. Pass `fastPreview: true` only from continuous input (dragging, wheel): it draws quickly at low quality, and `fullQualityTimer` redraws at full quality 200 ms after movement stops. Saving must always use full quality.
-- `ImageGeometry.GetOverlayRectangleOnFullImage()` maps the crop frame to `fullImage`. Both saving and the quality warning use it.
-- `ImageGeometry.maxZoomFactor(fill, ...)` returns the fill (`true`) or fit (`false`) zoom.
+- `GetCropOnFullImage()` maps the crop frame to `fullImage`. Saving, Justify and the quality warning all use it.
+- `GetZoomLimit(fill)` returns the fill (`true`) or fit (`false`) zoom.
+- `UpdateOverlayRectangle()` sizes the crop frame. Call it when the ratio, window size or, for the Original ratio, the photo's shape changes.
 - `ImageGeometry.FindEdgesInCrop()` finds photo edges inside the crop frame. Edit > Justify closes the gap when there is exactly one, and otherwise only shows a status message.
-- `ImageGeometry.GetFixedResolutionRect()` holds the High/Low output sizes. "Original" saves the crop at its native size.
+- `ImageGeometry.GetFixedResolutionRect()` holds the High/Low output sizes, and `GetResolutionRectForPhoto()` works them out for the Original ratio. The "Original" *save resolution* saves the crop at its native size; it is unrelated to the "Original" *ratio*.
 
 A red crop frame means the crop has fewer pixels than the output, so saving would upscale it.
 
@@ -115,6 +117,7 @@ A red crop frame means the crop has fewer pixels than the output, so saving woul
 - **Loading a photo:** `OpenFile` decodes the file, with a separate path for HEIC, and both paths call `LoadPhoto`. Put changes to loading in `LoadPhoto` so they apply to every format.
 - **Building the canvas:** always use `ImageGeometry.CreateCanvas` or `CreateRotatedCanvas`, pass the current `enhancements`, and swap it in with `ReplaceCanvas`. To redraw without a second canvas, use `DrawPhoto` or `DrawRotatedPhoto`, as `SetEnhancements` does. With no enhancements the photo must be drawn by the plain `DrawImage` call, so saved files stay identical. The two draw with different quality settings on purpose; merging them could change saved photos. Keep `Format32bppPArgb`: fast previews are many times slower in other formats.
 - **Adding an aspect ratio** means updating `AspectOptions`, `ImageGeometry.GetFixedResolutionRect` and the grid dimensions in `PictureBox_Paint`.
+- **The Original ratio** follows the current photo, so it has no fixed number: use the helpers above instead of `ImageGeometry` directly. They use the photo's exact proportions, so that a fully framed photo saves with no trimmed or black edge. Opening a photo still picks 16:9 or 4:5.
 - **Changing the ratio or save resolution** in code: call `SetAspect` or `SetSaveResolution`, never set the fields directly, so the menu ticks and crop frame stay in step.
 - **Memory:** the app runs as a 32-bit process (`Prefer32Bit` default) and one canvas can take up to 1 GB. Rotating briefly holds two. Dispose replaced bitmaps and avoid extra full-size copies.
 - **Empty `catch { }` blocks are common**, so failures can be silent. When something does nothing, check for a swallowed exception first. Report errors in new code with `UpdateStatus`.
@@ -143,7 +146,7 @@ Use **copies** of photos and a separate storage folder.
 
 1. Open a landscape JPEG, a portrait phone JPEG and a HEIC file; each should appear upright and fill the frame.
 2. Pan, zoom, right-drag to level, then use each item in the Edit menu. For Justify, drag one edge into the frame (it should snap to the frame), then two (it should only show a message).
-3. Use each item in the Enhance menu, then undo and reset. Crop, zoom and leveling should not move, and the saved photo should match the screen.
+3. Use each item in the Enhance menu, then undo and reset. Click an item itself to turn on its mode and use the Up and Down arrows; its check mark should move when you click another item. Crop, zoom and leveling should not move, and the saved photo should match the screen.
 4. Change the ratio, save resolution and grid in the View menu, and resize the window.
 5. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again and try each answer: Overwrite replaces the file, Save a copy adds a numbered one, and Cancel changes nothing. Saving into the photo's own folder should warn that it is the original. Try Save as with a new name and an existing one.
 6. With the app open, then minimized, download a photo from Google Photos; it should open by itself. Other downloads should not.

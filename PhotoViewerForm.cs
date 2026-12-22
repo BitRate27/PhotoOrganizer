@@ -23,7 +23,8 @@ namespace PhotoFileViewer
         private string storageFolderPath;
 
         // Menu options, in display order
-        private static readonly string[] AspectOptions = { "16:9", "4:5", "Square" };
+        private const string OriginalAspect = "Original"; // the current photo's own ratio
+        private static readonly string[] AspectOptions = { OriginalAspect, "16:9", "4:5", "Square" };
         private static readonly string[] SaveResolutionOptions = { "Original", "Low", "High" };
         private ToolStripMenuItem ratioMenu;
         private ToolStripMenuItem saveResolutionMenu;

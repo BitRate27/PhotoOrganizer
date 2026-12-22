@@ -68,7 +68,11 @@ namespace PhotoFileViewer
 
             var menu = new MenuStrip();
             menu.Items.AddRange(new ToolStripItem[] { fileMenu, editMenu, BuildEnhanceMenu(), viewMenu });
-            menu.MenuActivate += (s, e) => menuOpen = true;
+            menu.MenuActivate += (s, e) =>
+            {
+                menuOpen = true;
+                ApplyPendingEnhancementSteps();
+            };
             menu.MenuDeactivate += (s, e) => menuOpen = false;
 
             CheckOnly(ratioMenu, aspectRatio);
@@ -89,7 +93,7 @@ namespace PhotoFileViewer
             CheckOnly(ratioMenu, aspect);
 
             UpdateStatus($"Aspect set: {aspect}");
-            overlayRectangle = ImageGeometry.computeOverlayRectangle(aspect, pictureBox.ClientSize.Width, pictureBox.ClientSize.Height);
+            UpdateOverlayRectangle();
             updatePictureBoxImage();
             pictureBox.Refresh();
 
