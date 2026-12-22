@@ -12,6 +12,24 @@ namespace PhotoFileViewer
             return ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase);
         }
 
+        // The path a photo is saved to by default. Non-JPEG extensions are replaced with .jpg.
+        public static string GetSavePath(string folder, string sourceFileName)
+        {
+            string ext = IsJpegFileName(sourceFileName) ? Path.GetExtension(sourceFileName) : ".jpg";
+            return Path.Combine(folder, Path.GetFileNameWithoutExtension(sourceFileName) + ext);
+        }
+
+        // Adds " (1)", " (2)", ... to the file name, using the first number that is free
+        public static string GetCopyPath(string path)
+        {
+            string start = Path.Combine(Path.GetDirectoryName(path), Path.GetFileNameWithoutExtension(path));
+            for (int n = 1; ; n++)
+            {
+                string copyPath = $"{start} ({n}){Path.GetExtension(path)}";
+                if (!File.Exists(copyPath)) return copyPath;
+            }
+        }
+
         // Writes a temporary file first, so a failed write (e.g. disk full) leaves any existing file intact
         public static void WriteOrReplaceFile(string path, MemoryStream data)
         {
@@ -32,17 +50,13 @@ namespace PhotoFileViewer
             File.Move(tempPath, path);
         }
 
-        // Writes JPEG data to a new file in the folder and returns its path. Never overwrites an existing
-        // file: adds " (1)", " (2)", ... when the name is taken. Non-JPEG extensions are replaced with .jpg.
-        public static string WriteToNewJpegFile(string folder, string sourceFileName, MemoryStream jpegData)
+        // Writes JPEG data to a new file and returns its path. Never overwrites an existing file:
+        // uses the next copy name when the path is taken.
+        public static string WriteToNewJpegFile(string path, MemoryStream jpegData)
         {
-            string baseName = Path.GetFileNameWithoutExtension(sourceFileName);
-            string ext = Path.GetExtension(sourceFileName);
-            if (!IsJpegFileName(sourceFileName)) ext = ".jpg";
-
-            string destPath = Path.Combine(folder, baseName + ext);
+            string destPath = path;
             FileStream file = null;
-            for (int n = 1; file == null; n++)
+            while (file == null)
             {
                 try
                 {
@@ -51,7 +65,7 @@ namespace PhotoFileViewer
                 }
                 catch (IOException) when (File.Exists(destPath))
                 {
-                    destPath = Path.Combine(folder, $"{baseName} ({n}){ext}");
+                    destPath = GetCopyPath(path);
                 }
             }
 

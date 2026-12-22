@@ -58,6 +58,9 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="apiKey.cs" />
+    <Compile Include="FileExistsDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="GooglePhotosWatcher.cs" />
     <Compile Include="ImageGeometry.cs" />
     <Compile Include="JpegFile.cs" />

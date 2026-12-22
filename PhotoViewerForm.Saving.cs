@@ -104,7 +104,7 @@ namespace PhotoFileViewer
                 : Path.GetFileName(currentFilePath);
         }
 
-        // Saves to the storage folder without ever replacing an existing file
+        // Saves to the storage folder. If the file exists, asks whether to overwrite it or save a numbered copy.
         private void SavePhoto()
         {
             try
@@ -121,15 +121,41 @@ namespace PhotoFileViewer
                     return;
                 }
 
+                // Work out the photo and its name before asking: a new photo can arrive while the question is open
+                string destPath = JpegFile.GetSavePath(storageFolderPath, GetSaveFileName());
                 using (var encoded = EncodePhoto())
                 {
-                    string destPath = JpegFile.WriteToNewJpegFile(storageFolderPath, GetSaveFileName(), encoded);
+                    var answer = File.Exists(destPath) ? AskOverwriteOrCopy(destPath) : DialogResult.No;
+                    if (answer == DialogResult.Yes)
+                    {
+                        JpegFile.WriteOrReplaceFile(destPath, encoded);
+                    }
+                    else if (answer == DialogResult.No)
+                    {
+                        destPath = JpegFile.WriteToNewJpegFile(destPath, encoded);
+                    }
+                    else
+                    {
+                        UpdateStatus("Save cancelled");
+                        return;
+                    }
                     UpdateStatus($"Saved: {destPath}");
                 }
             }
             catch (Exception ex)
             {
                 ShowSaveError(ex);
+            }
+        }
+
+        // Returns Yes to overwrite, No to save a copy, or Cancel
+        private DialogResult AskOverwriteOrCopy(string existingPath)
+        {
+            bool isOpenedPhoto = !string.IsNullOrEmpty(currentFilePath)
+                && string.Equals(Path.GetFullPath(currentFilePath), Path.GetFullPath(existingPath), StringComparison.OrdinalIgnoreCase);
+            using (var dlg = new FileExistsDialog(existingPath, JpegFile.GetCopyPath(existingPath), isOpenedPhoto))
+            {
+                return dlg.ShowDialog(this);
             }
         }
 

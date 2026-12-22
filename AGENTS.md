@@ -42,7 +42,8 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 | `PhotoViewerForm.Saving.cs` | Save, Save as, JPEG encoding with metadata |
 | `PhotoViewerForm.Location.cs` | Photo info line, GPS reading, address lookup, typed-in coordinates |
 | `ImageGeometry.cs` | Zoom, crop and output size calculations, canvas drawing, `ZoomImage` |
-| `JpegFile.cs` | Writes saved photos, including the never-overwrite rule |
+| `JpegFile.cs` | Names and writes saved photos |
+| `FileExistsDialog.cs` | Asks whether to overwrite or save a copy |
 | `SingleInstance.cs` | Named pipe that passes a photo to the running copy |
 | `UserSettings.cs` | Data class for `settings.json` |
 | `GooglePhotosWatcher.cs` | Detects photos downloaded from Google Photos (see below) |
@@ -97,7 +98,7 @@ A red crop frame means the crop has fewer pixels than the output, so saving woul
 ## Other behavior
 
 - **HEIC:** Magick.NET is used only when the extension is `.heic`/`.heif` **and** the data is HEIF (`IsHeifData`), and it is told to decode only HEIC. Keep both limits: they stop disguised files reaching ImageMagick's other decoders. JPEG data named `.heic` (older versions saved these) opens through the normal GDI+ path.
-- **Saving:** output is always JPEG, named after the source photo (`photo.heic` becomes `photo.jpg`). `JpegFile.WriteToNewJpegFile` **must never overwrite an existing file**, since it could be an original; it adds ` (1)`, ` (2)` and so on instead. File > Save as is the one exception: it replaces a file only after the user confirms in the dialog. It encodes the photo *before* showing the dialog, because a Google Photos download can replace the open photo meanwhile.
+- **Saving:** output is always JPEG, named after the source photo (`photo.heic` becomes `photo.jpg`). **Never overwrite an existing file unless the user has just agreed to it**, since it could be an original. If the file exists, Save shows `FileExistsDialog`: Overwrite, Save a copy (the default, adds ` (1)`, ` (2)` and so on) or Cancel. Save as relies on the Windows dialog's own question. `JpegFile.WriteToNewJpegFile` never overwrites; call `WriteOrReplaceFile` only after a yes. Both commands encode the photo and work out its name *before* showing a dialog, because a Google Photos download can replace the open photo meanwhile.
 - **Metadata:** `originalPropertyItems` is copied to the saved JPEG, along with editor tags 42043 (software) and 42040 (Windows user name). Orientation is applied to the pixels, so it must not be carried over with its old value. `PropertyItem` has no public constructor, hence `FormatterServices.GetUninitializedObject`.
 - **Location:** GPS coordinates are sent to Google's Geocoding API to get an address. If a photo has no GPS data, a text box accepts `lat,lon`, which is written to the EXIF data on save.
 - **Google Photos:** while File > Google Photos is ticked, `GooglePhotosWatcher` watches the Windows Downloads folder and passes new photos to `OpenFile`. It accepts only files whose `Zone.Identifier` stream (written by the browser) names Google Photos' exact hosts; keep that check strict so other downloads never open. The tag can arrive after the file, hence the short polling. Google's Photos APIs were rejected because they strip GPS data.
@@ -138,6 +139,6 @@ Use **copies** of photos and a separate storage folder.
 1. Open a landscape JPEG, a portrait phone JPEG and a HEIC file; each should appear upright and fill the frame.
 2. Pan, zoom, right-drag to level, then use each item in the Edit menu.
 3. Change the ratio, save resolution and grid in the View menu, and resize the window.
-4. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again into the photo's own folder; the original must be unchanged and a numbered copy created. Try Save as with a new name and an existing one.
+4. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again and try each answer: Overwrite replaces the file, Save a copy adds a numbered one, and Cancel changes nothing. Saving into the photo's own folder should warn that it is the original. Try Save as with a new name and an existing one.
 5. With the app open, then minimized, download a photo from Google Photos; it should open by itself. Other downloads should not.
 6. With the app open, launch it with another file; the photo should open in the existing window.
