@@ -45,6 +45,8 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 | `JpegFile.cs` | Names and writes saved photos |
 | `FileExistsDialog.cs` | Asks whether to overwrite or save a copy |
 | `SingleInstance.cs` | Named pipe that passes a photo to the running copy |
+| `PhotoViewerForm.Enhance.cs` | Enhance menu, undo and reset |
+| `Enhancements.cs` | Enhancement values and the color matrix that applies them |
 | `UserSettings.cs` | Data class for `settings.json` |
 | `GooglePhotosWatcher.cs` | Detects photos downloaded from Google Photos (see below) |
 | `apiKey.cs` | Google Geocoding API key constant (see below) |
@@ -55,7 +57,7 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 
 The `.csproj` lists every source file by hand, so **add a `<Compile>` entry for each new `.cs` file** (with `<DependentUpon>PhotoViewerForm.cs</DependentUpon>` for parts of the form).
 
-The UI is built by hand in `InitializeComponent()`. There is no `.Designer.cs`, so don't use the WinForms designer on it. `BuildMenu()` creates the File/Edit/View menu bar; each command calls its own method (`SavePhoto`, `RotateClockwise`, and so on). The code's namespace is `PhotoFileViewer`, although the project and assembly are named `PhotoOrganizer`.
+The UI is built by hand in `InitializeComponent()`. There is no `.Designer.cs`, so don't use the WinForms designer on it. `BuildMenu()` creates the File/Edit/Enhance/View menu bar; each command calls its own method (`SavePhoto`, `RotateClockwise`, and so on). The code's namespace is `PhotoFileViewer`, although the project and assembly are named `PhotoOrganizer`.
 
 ## API key: do not commit
 
@@ -83,6 +85,7 @@ State linking them:
 - `fullImageClipCenter`: the `fullImage` point at the center of the view.
 - `zoomFactor`: `fullImage` pixels per screen pixel, so **larger means zoomed out**.
 - `overlayRectangle`: the crop frame, in `pictureBox` coordinates.
+- `enhancements`: brightness, contrast, saturation, warmth and tint, applied only while the photo is drawn onto `fullImage`. `originalImage` keeps its own colors. Change them through `SetEnhancements`; opening a photo clears them.
 - `rotationAngle`: the fine rotation drawn into `fullImage`. Justify relies on it, so anything that rebuilds or flips the canvas must keep it correct.
 
 Key methods:
@@ -110,7 +113,7 @@ A red crop frame means the crop has fewer pixels than the output, so saving woul
 ## Pitfalls when editing
 
 - **Loading a photo:** `OpenFile` decodes the file, with a separate path for HEIC, and both paths call `LoadPhoto`. Put changes to loading in `LoadPhoto` so they apply to every format.
-- **Building the canvas:** always use `ImageGeometry.CreateCanvas` or `CreateRotatedCanvas`, and swap it in with `ReplaceCanvas`. The two draw with different quality settings on purpose; merging them could change saved photos. Keep `Format32bppPArgb`: fast previews are many times slower in other formats.
+- **Building the canvas:** always use `ImageGeometry.CreateCanvas` or `CreateRotatedCanvas`, pass the current `enhancements`, and swap it in with `ReplaceCanvas`. To redraw without a second canvas, use `DrawPhoto` or `DrawRotatedPhoto`, as `SetEnhancements` does. With no enhancements the photo must be drawn by the plain `DrawImage` call, so saved files stay identical. The two draw with different quality settings on purpose; merging them could change saved photos. Keep `Format32bppPArgb`: fast previews are many times slower in other formats.
 - **Adding an aspect ratio** means updating `AspectOptions`, `ImageGeometry.GetFixedResolutionRect` and the grid dimensions in `PictureBox_Paint`.
 - **Changing the ratio or save resolution** in code: call `SetAspect` or `SetSaveResolution`, never set the fields directly, so the menu ticks and crop frame stay in step.
 - **Memory:** the app runs as a 32-bit process (`Prefer32Bit` default) and one canvas can take up to 1 GB. Rotating briefly holds two. Dispose replaced bitmaps and avoid extra full-size copies.
@@ -140,7 +143,8 @@ Use **copies** of photos and a separate storage folder.
 
 1. Open a landscape JPEG, a portrait phone JPEG and a HEIC file; each should appear upright and fill the frame.
 2. Pan, zoom, right-drag to level, then use each item in the Edit menu. For Justify, drag one edge into the frame (it should snap to the frame), then two (it should only show a message).
-3. Change the ratio, save resolution and grid in the View menu, and resize the window.
-4. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again and try each answer: Overwrite replaces the file, Save a copy adds a numbered one, and Cancel changes nothing. Saving into the photo's own folder should warn that it is the original. Try Save as with a new name and an existing one.
-5. With the app open, then minimized, download a photo from Google Photos; it should open by itself. Other downloads should not.
-6. With the app open, launch it with another file; the photo should open in the existing window.
+3. Use each item in the Enhance menu, then undo and reset. Crop, zoom and leveling should not move, and the saved photo should match the screen.
+4. Change the ratio, save resolution and grid in the View menu, and resize the window.
+5. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again and try each answer: Overwrite replaces the file, Save a copy adds a numbered one, and Cancel changes nothing. Saving into the photo's own folder should warn that it is the original. Try Save as with a new name and an existing one.
+6. With the app open, then minimized, download a photo from Google Photos; it should open by itself. Other downloads should not.
+7. With the app open, launch it with another file; the photo should open in the existing window.

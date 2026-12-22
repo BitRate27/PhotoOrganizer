@@ -32,6 +32,8 @@ namespace PhotoFileViewer
         private string aspectRatio = "16:9";
         // Fine rotation of the photo on fullImage in degrees, set by right-dragging
         private double rotationAngle = 0.0;
+        // Whether fullImage was drawn by CreateRotatedCanvas, possibly at 0 degrees; set by ReplaceCanvas
+        private bool canvasIsRotated = false;
         // Whether View > Grid is ticked
         private bool showRotationGrid = false;
 

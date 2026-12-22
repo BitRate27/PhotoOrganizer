@@ -235,7 +235,7 @@ namespace PhotoFileViewer
                 try
                 {
                     rotationAngle = -angleDeg;
-                    ReplaceCanvas(ImageGeometry.CreateRotatedCanvas(originalImage, rotationAngle));
+                    ReplaceCanvas(ImageGeometry.CreateRotatedCanvas(originalImage, rotationAngle, enhancements), isRotated: true);
                     fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
                     updatePictureBoxImage();
                     pictureBox.Refresh();

@@ -142,25 +142,38 @@ namespace PhotoFileViewer
         }
 
         // Draws the photo in the center of a new canvas
-        public static Bitmap CreateCanvas(Image photo)
+        public static Bitmap CreateCanvas(Image photo, Enhancements enhancements)
         {
             var canvas = CreateBlankCanvas(photo);
+            DrawPhoto(canvas, photo, enhancements);
+            return canvas;
+        }
+
+        // As CreateCanvas, but turns the photo by an angle in degrees. The drawing settings differ, so even
+        // at 0 degrees the result is not guaranteed to match CreateCanvas exactly.
+        public static Bitmap CreateRotatedCanvas(Image photo, double angle, Enhancements enhancements)
+        {
+            var canvas = CreateBlankCanvas(photo);
+            DrawRotatedPhoto(canvas, photo, angle, enhancements);
+            return canvas;
+        }
+
+        // Replaces the contents of a canvas made by CreateCanvas
+        public static void DrawPhoto(Image canvas, Image photo, Enhancements enhancements)
+        {
             using (var g = Graphics.FromImage(canvas))
             {
                 g.Clear(Color.Black);
                 int offsetX = (canvas.Width - photo.Width) / 2;
                 int offsetY = (canvas.Height - photo.Height) / 2;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(photo, offsetX, offsetY, photo.Width, photo.Height);
+                DrawEnhanced(g, photo, offsetX, offsetY, enhancements);
             }
-            return canvas;
         }
 
-        // As CreateCanvas, but turns the photo by an angle in degrees. The drawing settings differ, so even
-        // at 0 degrees the result is not guaranteed to match CreateCanvas exactly.
-        public static Bitmap CreateRotatedCanvas(Image photo, double angle)
+        // Replaces the contents of a canvas made by CreateRotatedCanvas
+        public static void DrawRotatedPhoto(Image canvas, Image photo, double angle, Enhancements enhancements)
         {
-            var canvas = CreateBlankCanvas(photo);
             using (var g = Graphics.FromImage(canvas))
             {
                 g.Clear(Color.Black);
@@ -170,9 +183,17 @@ namespace PhotoFileViewer
                 g.TranslateTransform(canvas.Width / 2f, canvas.Height / 2f);
                 g.RotateTransform((float)angle);
                 g.TranslateTransform(-photo.Width / 2f, -photo.Height / 2f);
-                g.DrawImage(photo, 0, 0, photo.Width, photo.Height);
+                DrawEnhanced(g, photo, 0, 0, enhancements);
             }
-            return canvas;
+        }
+
+        private static void DrawEnhanced(Graphics g, Image photo, int x, int y, Enhancements enhancements)
+        {
+            using (var attributes = enhancements.CreateImageAttributes())
+            {
+                if (attributes == null) g.DrawImage(photo, x, y, photo.Width, photo.Height);
+                else g.DrawImage(photo, new Rectangle(x, y, photo.Width, photo.Height), 0, 0, photo.Width, photo.Height, GraphicsUnit.Pixel, attributes);
+            }
         }
 
         // A square 3x the photo's longest side, which leaves room to pan and rotate

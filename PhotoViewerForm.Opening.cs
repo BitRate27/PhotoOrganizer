@@ -131,7 +131,8 @@ namespace PhotoFileViewer
             gpsLocationAvailable = HasGpsTags(originalPropertyItems);
 
             rotationAngle = 0.0;
-            fullImage = ImageGeometry.CreateCanvas(originalImage);
+            ClearEnhancements();
+            ReplaceCanvas(ImageGeometry.CreateCanvas(originalImage, enhancements), isRotated: false);
             fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
 
             // Pick the ratio that suits the photo, then zoom so that it fills the crop frame

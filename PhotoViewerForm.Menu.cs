@@ -67,7 +67,7 @@ namespace PhotoFileViewer
             viewMenu.DropDownItems.AddRange(new ToolStripItem[] { ratioMenu, saveResolutionMenu, gridItem });
 
             var menu = new MenuStrip();
-            menu.Items.AddRange(new ToolStripItem[] { fileMenu, editMenu, viewMenu });
+            menu.Items.AddRange(new ToolStripItem[] { fileMenu, editMenu, BuildEnhanceMenu(), viewMenu });
             menu.MenuActivate += (s, e) => menuOpen = true;
             menu.MenuDeactivate += (s, e) => menuOpen = false;
 

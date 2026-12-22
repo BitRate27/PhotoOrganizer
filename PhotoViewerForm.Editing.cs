@@ -14,7 +14,7 @@ namespace PhotoFileViewer
             {
                 if (originalImage == null) return;
                 rotationAngle = 0.0;
-                ReplaceCanvas(ImageGeometry.CreateRotatedCanvas(originalImage, rotationAngle));
+                ReplaceCanvas(ImageGeometry.CreateRotatedCanvas(originalImage, rotationAngle, enhancements), isRotated: true);
                 updatePictureBoxImage();
                 pictureBox.Refresh();
                 UpdateStatus($"Image rotated {rotationAngle:0.00}°");
@@ -39,7 +39,7 @@ namespace PhotoFileViewer
                 originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
 
                 rotationAngle = 0.0;
-                ReplaceCanvas(ImageGeometry.CreateCanvas(originalImage));
+                ReplaceCanvas(ImageGeometry.CreateCanvas(originalImage, enhancements), isRotated: false);
                 fullImageClipCenter = new Point(fullImage.Width /2, fullImage.Height /2);
 
                 updatePictureBoxImage();

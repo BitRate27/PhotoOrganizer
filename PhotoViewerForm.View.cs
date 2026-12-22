@@ -46,10 +46,11 @@ namespace PhotoFileViewer
         }
 
         // Switches to a new canvas and frees the previous one
-        private void ReplaceCanvas(Bitmap canvas)
+        private void ReplaceCanvas(Bitmap canvas, bool isRotated)
         {
             if (fullImage != null) { try { fullImage.Dispose(); } catch { } }
             fullImage = canvas;
+            canvasIsRotated = isRotated;
         }
 
         private void PhotoViewerForm_Resize(object sender, EventArgs e)
