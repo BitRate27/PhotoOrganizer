@@ -130,6 +130,7 @@ namespace PhotoFileViewer
             ApplyMetadata(img);
             gpsLocationAvailable = HasGpsTags(originalPropertyItems);
 
+            rotationAngle = 0.0;
             fullImage = ImageGeometry.CreateCanvas(originalImage);
             fullImageClipCenter = new Point(fullImage.Width / 2, fullImage.Height / 2);
 

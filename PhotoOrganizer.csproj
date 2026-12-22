@@ -69,27 +69,35 @@
     </Compile>
     <Compile Include="PhotoViewerForm.Editing.cs">
       <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="PhotoViewerForm.Layout.cs">
       <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="PhotoViewerForm.Location.cs">
       <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="PhotoViewerForm.Menu.cs">
       <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="PhotoViewerForm.Mouse.cs">
       <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="PhotoViewerForm.Opening.cs">
       <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="PhotoViewerForm.Saving.cs">
       <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="PhotoViewerForm.View.cs">
       <DependentUpon>PhotoViewerForm.cs</DependentUpon>
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="Program.cs" />
     <Compile Include="SingleInstance.cs" />

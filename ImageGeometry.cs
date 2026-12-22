@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -224,6 +225,47 @@ namespace PhotoFileViewer
             int srcX = fullImageCenter.X - (srcW /2);
             int srcY = fullImageCenter.Y - (srcH /2);
             return new Rectangle(srcX, srcY, srcW, srcH);
+        }
+
+        // Finds the photo edges that lie inside the crop, leaving a gap wider than the tolerance. For each, gives
+        // its side and how far to move the crop to close the gap. A photo with fine rotation has slanted edges:
+        // the crop then moves at right angles to the edge, until its farthest corner touches it.
+        public static List<(string Name, Point CropShift)> FindEdgesInCrop(Size photo, double angle, Size canvas, Rectangle crop, double tolerance)
+        {
+            double radians = angle * Math.PI / 180.0;
+            double cos = Math.Cos(radians), sin = Math.Sin(radians);
+            // Direction out of the photo through each edge, and the edge's distance from the photo's center
+            var sides = new[]
+            {
+                (X: -cos, Y: -sin, Distance: photo.Width / 2.0),
+                (X: cos, Y: sin, Distance: photo.Width / 2.0),
+                (X: sin, Y: -cos, Distance: photo.Height / 2.0),
+                (X: -sin, Y: cos, Distance: photo.Height / 2.0)
+            };
+
+            // Crop position measured from the photo's center, which is the center of the canvas
+            double left = crop.Left - canvas.Width / 2.0, right = crop.Right - canvas.Width / 2.0;
+            double top = crop.Top - canvas.Height / 2.0, bottom = crop.Bottom - canvas.Height / 2.0;
+
+            var found = new List<(string Name, Point CropShift)>();
+            foreach (var side in sides)
+            {
+                double farthest = Math.Max(left * side.X, right * side.X) + Math.Max(top * side.Y, bottom * side.Y);
+                double gap = farthest - side.Distance;
+                if (gap <= tolerance) continue;
+
+                string name = Math.Abs(side.X) > Math.Abs(side.Y)
+                    ? (side.X < 0 ? "left" : "right")
+                    : (side.Y < 0 ? "top" : "bottom");
+                found.Add((name, new Point(RoundAwayFromZero(-side.X * gap), RoundAwayFromZero(-side.Y * gap))));
+            }
+            return found;
+        }
+
+        // Rounds up in size so that no sliver of the gap is left; the small allowance absorbs floating-point error
+        private static int RoundAwayFromZero(double value)
+        {
+            return Math.Sign(value) * (int)Math.Ceiling(Math.Abs(value) - 1e-6);
         }
     }
 }

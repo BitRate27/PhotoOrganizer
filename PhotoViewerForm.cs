@@ -30,7 +30,7 @@ namespace PhotoFileViewer
         private bool menuOpen = false;
         // Change with SetAspect so the menu, crop frame and settings stay in step
         private string aspectRatio = "16:9";
-        // Fine rotation in degrees, set by right-dragging
+        // Fine rotation of the photo on fullImage in degrees, set by right-dragging
         private double rotationAngle = 0.0;
         // Whether View > Grid is ticked
         private bool showRotationGrid = false;

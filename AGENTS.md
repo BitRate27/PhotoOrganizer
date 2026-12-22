@@ -36,7 +36,7 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 | `PhotoViewerForm.Layout.cs` | `InitializeComponent()`: builds the window |
 | `PhotoViewerForm.Menu.cs` | Menu bar, `SetAspect`, `SetSaveResolution`, Open and Folder dialogs |
 | `PhotoViewerForm.Opening.cs` | `OpenFile` (including HEIC), `LoadPhoto`, EXIF orientation and metadata capture |
-| `PhotoViewerForm.Editing.cs` | Edit menu commands: rotate, flip, show all, fill, reset |
+| `PhotoViewerForm.Editing.cs` | Edit menu commands: rotate, flip, show all, fill, justify, reset |
 | `PhotoViewerForm.View.cs` | `updatePictureBoxImage`, `ReplaceCanvas`, resize, and painting of the crop frame and grid |
 | `PhotoViewerForm.Mouse.cs` | Wheel zoom, left-drag pan, right-drag level |
 | `PhotoViewerForm.Saving.cs` | Save, Save as, JPEG encoding with metadata |
@@ -83,12 +83,14 @@ State linking them:
 - `fullImageClipCenter`: the `fullImage` point at the center of the view.
 - `zoomFactor`: `fullImage` pixels per screen pixel, so **larger means zoomed out**.
 - `overlayRectangle`: the crop frame, in `pictureBox` coordinates.
+- `rotationAngle`: the fine rotation drawn into `fullImage`. Justify relies on it, so anything that rebuilds or flips the canvas must keep it correct.
 
 Key methods:
 
 - `updatePictureBoxImage()` re-renders the view. After changing any of the state above, call it, then `pictureBox.Refresh()`. Pass `fastPreview: true` only from continuous input (dragging, wheel): it draws quickly at low quality, and `fullQualityTimer` redraws at full quality 200 ms after movement stops. Saving must always use full quality.
 - `ImageGeometry.GetOverlayRectangleOnFullImage()` maps the crop frame to `fullImage`. Both saving and the quality warning use it.
 - `ImageGeometry.maxZoomFactor(fill, ...)` returns the fill (`true`) or fit (`false`) zoom.
+- `ImageGeometry.FindEdgesInCrop()` finds photo edges inside the crop frame. Edit > Justify closes the gap when there is exactly one, and otherwise only shows a status message.
 - `ImageGeometry.GetFixedResolutionRect()` holds the High/Low output sizes. "Original" saves the crop at its native size.
 
 A red crop frame means the crop has fewer pixels than the output, so saving would upscale it.
@@ -137,7 +139,7 @@ Existing behavior, found by reading the code. Don't rely on it, and don't change
 Use **copies** of photos and a separate storage folder.
 
 1. Open a landscape JPEG, a portrait phone JPEG and a HEIC file; each should appear upright and fill the frame.
-2. Pan, zoom, right-drag to level, then use each item in the Edit menu.
+2. Pan, zoom, right-drag to level, then use each item in the Edit menu. For Justify, drag one edge into the frame (it should snap to the frame), then two (it should only show a message).
 3. Change the ratio, save resolution and grid in the View menu, and resize the window.
 4. Save, then check that the output matches the frame and has the expected dimensions and metadata. Save again and try each answer: Overwrite replaces the file, Save a copy adds a numbered one, and Cancel changes nothing. Saving into the photo's own folder should warn that it is the original. Try Save as with a new name and an existing one.
 5. With the app open, then minimized, download a photo from Google Photos; it should open by itself. Other downloads should not.

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Drawing;
+using System.Linq;
 
 namespace PhotoFileViewer
 {
@@ -37,6 +38,7 @@ namespace PhotoFileViewer
                 // Rotate the original image90° clockwise
                 originalImage.RotateFlip(RotateFlipType.Rotate90FlipNone);
 
+                rotationAngle = 0.0;
                 ReplaceCanvas(ImageGeometry.CreateCanvas(originalImage));
                 fullImageClipCenter = new Point(fullImage.Width /2, fullImage.Height /2);
 
@@ -57,6 +59,7 @@ namespace PhotoFileViewer
                 if (fullImage != null)
                 {
                     fullImage.RotateFlip(RotateFlipType.RotateNoneFlipX);
+                    rotationAngle = -rotationAngle; // the mirrored canvas leans the other way
                     if (originalImage != null)
                     {
                         originalImage.RotateFlip(RotateFlipType.RotateNoneFlipX);
@@ -126,6 +129,44 @@ namespace PhotoFileViewer
             catch (Exception ex)
             {
                 UpdateStatus($"Error fitting image: {ex.Message}");
+            }
+        }
+
+        // If exactly one edge of the photo is inside the crop frame, moves the photo so that edge meets the frame
+        private void JustifyPhoto()
+        {
+            try
+            {
+                if (originalImage == null || fullImage == null)
+                {
+                    UpdateStatus("No image to justify");
+                    return;
+                }
+
+                Rectangle crop = ImageGeometry.GetOverlayRectangleOnFullImage(overlayRectangle, fullImageClipCenter, zoomFactor);
+                // Ignore gaps too thin to see: Fill can leave them because of rounding
+                double tolerance = Math.Max(1.0, zoomFactor);
+                var edges = ImageGeometry.FindEdgesInCrop(originalImage.Size, rotationAngle, fullImage.Size, crop, tolerance);
+
+                if (edges.Count == 0)
+                {
+                    UpdateStatus("Nothing to justify: no edge of the photo is inside the crop area");
+                    return;
+                }
+                if (edges.Count > 1)
+                {
+                    UpdateStatus($"Can't justify: {edges.Count} edges of the photo are inside the crop area ({string.Join(", ", edges.Select(edge => edge.Name))})");
+                    return;
+                }
+
+                fullImageClipCenter.Offset(edges[0].CropShift);
+                updatePictureBoxImage();
+                pictureBox.Refresh();
+                UpdateStatus($"Photo justified to the {edges[0].Name} of the crop area");
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus($"Error justifying image: {ex.Message}");
             }
         }
     }

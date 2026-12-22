@@ -46,6 +46,7 @@ namespace PhotoFileViewer
                 Item("&Flip", FlipHorizontal),
                 Item("&Show all", ShowAll),
                 Item("F&ill", FillFrame),
+                Item("&Justify", JustifyPhoto),
                 Item("&Reset", ResetRotation)
             });
 
